@@ -946,8 +946,32 @@ Open the release page to download the installer?`,
         case "about":
           void showInfo(`About ${APP_NAME}`, aboutText());
           break;
+        case "share-link":
+          void showInfo("Share link", "Copy link feature coming in a future update.");
+          break;
+        case "presentation":
+          void showInfo("Presentation", "Start presentation mode feature coming in a future update.");
+          break;
+        case "ai-diagram":
+          void showInfo("AI diagram", "Text‑to‑diagram feature coming in a future update.");
+          break;
+        case "ai-mermaid":
+          void showInfo("Mermaid import", "Mermaid‑to‑Excalidraw feature coming in a future update.");
+          break;
+        case "ai-bring-your-own-key":
+          void showInfo("BYOK", "Bring‑your‑own‑key feature coming in a future update.");
+          break;
         case "check-updates":
           void handleCheckUpdates();
+          break;
+        case "feedback":
+          void openExternal("https://github.com/ocatechskill/ocawhiteboard/issues/new?title=ocawhiteboard&body=Version%3A%20" + APP_VERSION);
+          break;
+        case "shortcut-editor":
+          void showInfo("Shortcut editor", "Keyboard shortcut editor coming in a future update.");
+          break;
+        case "dark-mode-fixes":
+          void showInfo("Dark‑mode fixes", "Check icons and images for dark theme. Fixes coming in a future update.");
           break;
         case "theme-system":
           setTheme("system");
@@ -1037,6 +1061,14 @@ Open the release page to download the installer?`,
     { id: "theme-dark", label: "Theme: Dark", keywords: "appearance color mode night" },
     { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys help hotkeys" },
     { id: "about", label: "About ocawhiteboard", keywords: "version info app" },
+    { id: "share-link", label: "Share link", keywords: "share link copy" },
+    { id: "presentation", label: "Presentation", keywords: "start presentation" },
+    { id: "ai-diagram", label: "AI diagram", keywords: "text to diagram" },
+    { id: "ai-mermaid", label: "Mermaid import", keywords: "mermaid to excalidraw" },
+    { id: "ai-bring-your-own-key", label: "BYOK", keywords: "bring your own key" },
+    { id: "feedback", label: "Feedback", keywords: "open github issue" },
+    { id: "shortcut-editor", label: "Shortcut editor", keywords: "change keyboard shortcuts" },
+    { id: "dark-mode-fixes", label: "Dark‑mode fixes", keywords: "check icons dark theme" },
     { id: "recent-clear", label: "Clear recent files", keywords: "history remove list" },
     { id: "quit", label: "Exit", keywords: "close quit app" },
     { id: "rename-tab", label: "Rename tab...", shortcut: "F2", keywords: "tab name edit" },
@@ -1364,6 +1396,8 @@ Open the release page to download the installer?`,
           <button type="button" onClick={() => void handleExportPng()}>PNG</button>
           <button type="button" onClick={() => void handleExportSvg()}>SVG</button>
           <button type="button" onClick={() => void handleExportPdf()}>PDF</button>
+          <button type="button" onClick={() => void runAction("share-link")}>Share</button>
+          <button type="button" onClick={() => void runAction("presentation")}>Presentation</button>
         </nav>
       </header>
 

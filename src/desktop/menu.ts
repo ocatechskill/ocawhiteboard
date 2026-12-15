@@ -15,7 +15,15 @@ export type MenuAction =
   | "library-export"
   | "shortcuts"
   | "about"
+  | "share-link"
+  | "presentation"
+  | "ai-diagram"
+  | "ai-mermaid"
+  | "ai-bring-your-own-key"
   | "check-updates"
+  | "feedback"
+  | "shortcut-editor"
+  | "dark-mode-fixes"
   | "quit"
   | "theme-system"
   | "theme-light"
@@ -105,9 +113,11 @@ export function buildMenu(context: MenuContext): MenuItem[] {
         { id: "settings", text: "Settings..." },
         { id: "shortcuts", text: "Keyboard shortcuts" },
         { id: "check-updates", text: "Check for updates" },
+        { id: "feedback", text: "Feedback" },
+        { id: "shortcut-editor", text: "Shortcut editor" },
+        { id: "dark-mode-fixes", text: "Dark‑mode fixes" },
         { id: "about", text: "About ocawhiteboard" },
       ],
     },
   ];
 }
-

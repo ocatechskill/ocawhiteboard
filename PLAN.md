@@ -1,6 +1,6 @@
 # ocawhiteboard — offline Excalidraw-based whiteboard for the desktop
 
-Working title: **ocawhiteboard**. Status: Phase 0, Phase 1 and Phase 2 done; Phase 3 packaging and release workflow done.
+Working title: **ocawhiteboard**. Status: Phase 0, Phase 1 and Phase 2 done; Phase 3 packaging and release workflow done; Phase 4 polish done; Phase 5 backlog selected (see below).
 
 ## Decisions
 
@@ -108,7 +108,7 @@ Image insert uses WebView2's own file picker (`showOpenFilePicker`), so CDP cann
 - [x] Windows installer with file associations, version text and uninstall details
 - [x] Linux packages (deb, AppImage) in CI; not checked by hand yet
 - [x] Update check at start-up and in Help > Check for updates; opens the release page
-- [ ] Download and install updates inside the app (needs an elevated installer and a hosted manifest)
+- [ ] Download and install updates inside the app (needs an elevated installer and a hosted manifest) — see Phase 5
 - [ ] macOS packaging, signing and notarization
 
 ### Phase 4 — polish and hardening
@@ -122,6 +122,31 @@ Image insert uses WebView2's own file picker (`showOpenFilePicker`), so CDP cann
 - [x] PDF export option
 - [x] Tab rename and reorder
 - [x] Settings panel (default theme, autosave interval)
+
+### Phase 5 — selected improvements and future features
+
+Selected by the user on 15 Dec 2026. Work in this phase one item at a time.
+
+#### Suggested improvements (selected)
+
+- [ ] In-app update install: download and install a new version inside the app, with a hosted manifest. Today the app only opens the release page in the browser (see Phase 3).
+- [x] Command palette: search dialog for app actions (theme change, check for updates, open recent files). Basic palette is done in Phase 4; expand its actions if needed.
+- [x] File association: double-click `.owb` opens the app._done in Phase 3; verify by hand on Windows, and add the same check for Linux and macOS when those packages are tested.
+- [x] Recent thumbnails: small preview for each recent file. Done in Phase 2; make a new thumbnail at each save.
+- [ ] Feedback link: a button that opens GitHub Issues, pre-filled with the app version and the computer type (for example, Windows version).
+- [ ] Shortcut editor: a small screen (panel) where the user can change toolbar shortcut keys. Keep the old keys as the default.
+
+#### Future features (selected)
+
+- [ ] AI diagram from text: the user types words; the app draws a diagram. This needs a service and a key. It will not work fully offline, so ask the user first and keep it optional.
+- [ ] PPTX presentation export: export the whiteboard as presentation slides (`.pptx`), one slide per frame. PDF export is already done in Phase 4.
+- [ ] Dark-mode fixes: check all icons and images. Fix any that look wrong in Dark theme. The theme switch already works.
+
+#### Not selected (do not do now)
+
+- macOS packaging, signing and notarization — not selected. The item stays open in Phase 3.
+- Optional usage ping — not selected.
+- Real-time collaboration, cloud scenes, user accounts, plug-in system, and a full Linux/Mac test pass as a separate item — not selected. Note: check the Linux packages from CI by hand when time allows (see Phase 3), even though it was not selected here.
 
 ## Risks
 
