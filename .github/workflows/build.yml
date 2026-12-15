@@ -97,14 +97,14 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Type-check and build
-        run: npm run build
+      - name: Build Neutralino package
+        run: npm run package
 
       - name: Build Debian package (deb)
-        run: npm run linux-deb
+        run: node node_modules/@neutralinojs-contrib/builder/index.js deb --x64
 
       - name: Build AppImage package
-        run: npm run linux-appimage
+        run: node node_modules/@neutralinojs-contrib/builder/index.js appimage --x64
 
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4
