@@ -26,10 +26,11 @@ jobs:
 
       - name: Download Neutralino runtime
         run: npx neu update
+        shell: bash
 
       - name: Verify Neutralino runtime
-        run: dir bin
-        shell: cmd
+        run: ls -la bin/
+        shell: bash
 
       - name: Run tests
         run: npm test
@@ -43,8 +44,10 @@ jobs:
         shell: bash
 
       - name: Verify package output
-        run: dir dist\ocawhiteboard
-        shell: cmd
+        run: |
+          ls -la dist/ocawhiteboard/
+          test -f dist/ocawhiteboard/ocawhiteboard-win_x64.exe
+        shell: bash
 
       - name: Build NSIS installer
         run: node scripts/apply-nsis-template.mjs && node node_modules/@neutralinojs-contrib/builder/index.js nsis
