@@ -34,13 +34,21 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Build NSIS installer
-        run: npm run installer
+      - name: Build app resources
+        run: npm run build
+        shell: bash
+
+      - name: Build Neutralino package
+        run: npx neu build
         shell: bash
 
       - name: Verify package output
         run: dir dist\ocawhiteboard
         shell: cmd
+
+      - name: Build NSIS installer
+        run: node scripts/apply-nsis-template.mjs && node node_modules/@neutralinojs-contrib/builder/index.js nsis
+        shell: bash
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
@@ -63,6 +71,9 @@ jobs:
 
       - name: Download Neutralino runtime
         run: npx neu update
+
+      - name: Verify Neutralino runtime
+        run: ls -la bin/
 
       - name: Run tests
         run: npm test
