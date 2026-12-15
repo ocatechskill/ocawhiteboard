@@ -32,7 +32,8 @@ export async function openExternal(url: string): Promise<void> {
   try {
     await nl().os.open(url);
   } catch {
-    /* The system browser may be missing; the app must stay open. */
+    /* The system browser may be missing; fall back to window.open. */
+    window.open(url, "_blank", "noopener");
   }
 }
 
