@@ -26,24 +26,21 @@ jobs:
 
       - name: Download Neutralino runtime
         run: npx neu update
-        shell: bash
+
+      - name: Verify Neutralino runtime
+        run: dir bin
+        shell: cmd
 
       - name: Run tests
         run: npm test
 
-      - name: Build the app
-        run: npm run build
-
-      - name: Build Neutralino binary
-        run: npx neu build
-        shell: bash
-
-      - name: Verify binary
-        run: ls dist\ocawhiteboard\
-
       - name: Build NSIS installer
         run: npm run installer
         shell: bash
+
+      - name: Verify package output
+        run: dir dist\ocawhiteboard
+        shell: cmd
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
