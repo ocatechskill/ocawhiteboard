@@ -13,7 +13,7 @@
     "test": "vitest run",
     "desktop": "npm run build && neu run",
     "package": "npm run build && neu build",
-    "installer": "npm run package && node scripts/apply-nsis-template.mjs && neu builder nsis",
+    "installer": "npm run package && node scripts/apply-nsis-template.mjs && node node_modules/@neutralinojs-contrib/builder/index.js nsis",
     "linux-deb": "npm run package && neu builder deb --x64",
     "linux-appimage": "npm run package && neu builder appimage --x64"
   },
@@ -24,6 +24,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@neutralinojs-contrib/builder": "^1.0.1",
     "@neutralinojs/neu": "^11.8.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
