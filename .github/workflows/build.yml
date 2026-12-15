@@ -24,6 +24,10 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Download Neutralino runtime
+        run: npx neu update
+        shell: bash
+
       - name: Run tests
         run: npm test
 
@@ -59,6 +63,9 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Download Neutralino runtime
+        run: npx neu update
 
       - name: Run tests
         run: npm test
@@ -99,5 +106,5 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             --title "ocawhiteboard ${GITHUB_REF_NAME}" \
-            --notes "Release for ocawhiteboard ${GITHUB REF_NAME}" \
+            --notes "Release for ocawhiteboard ${GITHUB_REF_NAME}" \
             dist/*.exe dist/*.deb dist/*.AppImage
