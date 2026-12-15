@@ -32,9 +32,10 @@ export async function openExternal(url: string): Promise<void> {
   try {
     await nl().os.open(url);
   } catch {
-    /* The system browser may be missing; fall back to window.open. */
-    window.open(url, "_blank", "noopener");
+    /* ignored */
   }
+  // Fall back to the system browser so the link always opens.
+  window.open(url, "_blank", "noopener");
 }
 
 export async function setWindowTitle(title: string): Promise<void> {
