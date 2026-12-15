@@ -93,7 +93,7 @@ Drawings are plain JSON with images embedded, saved as `.owb` files. The scene h
 ## From GitHub
 
 ```bash
-git clone https://github.com/ocaict/ocawhiteboard.git
+git clone https://github.com/ocatechskill/ocawhiteboard.git
 cd ocawhiteboard
 npm install
 npx neu update   # downloads the Neutralino runtime + client library

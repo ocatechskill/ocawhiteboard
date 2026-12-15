@@ -6,7 +6,7 @@ export type UpdateCheck =
   | { status: "current"; version: string }
   | { status: "error" };
 
-const RELEASES_API = "https://api.github.com/repos/ocaict/ocawhiteboard/releases/latest";
+const RELEASES_API = "https://api.github.com/repos/ocatechskill/ocawhiteboard/releases/latest";
 
 /** Compare dotted version strings. Returns 1 if a is newer, -1 if older, 0 if equal. */
 export function compareVersions(a: string, b: string): number {
