@@ -231,12 +231,25 @@ Open the release page to download the installer?`,
         return;
       }
       if (!manual) return;
+      if (result.status === "current") {
+        await showInfo(
+          "Up to date",
+          `You have ocawhiteboard ${APP_VERSION}. This is the latest version.`,
+        );
+        return;
+      }
+      await showInfo(
+        "Check for updates",
+        "The app could not check for updates. Check your connection and try again.",
+      );
     },
     [ask, showInfo],
   );
 
   const handleCheckUpdates = useCallback(async () => {
+    setMessage("Checking for updates...");
     const result = await checkForUpdate();
+    setMessage(null);
     await showUpdateResult(result, true);
   }, [showUpdateResult]);
 
