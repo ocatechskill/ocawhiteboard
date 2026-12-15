@@ -30,6 +30,13 @@ jobs:
       - name: Build the app
         run: npm run build
 
+      - name: Build Neutralino binary
+        run: npx neu build
+        shell: bash
+
+      - name: Verify binary
+        run: ls dist\ocawhiteboard\
+
       - name: Build NSIS installer
         run: npm run installer
         shell: bash
@@ -92,5 +99,5 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             --title "ocawhiteboard ${GITHUB_REF_NAME}" \
-            --notes "Release for ocawhiteboard ${GITHUB_REF_NAME}" \
+            --notes "Release for ocawhiteboard ${GITHUB REF_NAME}" \
             dist/*.exe dist/*.deb dist/*.AppImage
