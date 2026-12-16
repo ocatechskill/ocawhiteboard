@@ -8,7 +8,7 @@
     "mandatoryUpdate": false
   },
   "applicationIcon": "resources/icons/appIcon.png",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "defaultMode": "window",
   "port": 0,
   "documentRoot": "/resources/",
@@ -33,6 +33,7 @@
     "computer.getOSInfo",
     "filesystem.createDirectory",
     "filesystem.getStats",
+    "filesystem.readBinaryFile",
     "filesystem.readFile",
     "filesystem.remove",
     "filesystem.writeFile",
