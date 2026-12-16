@@ -4,9 +4,14 @@ import { dataDir } from "./session";
 export type UpdateCheck =
   | { status: "update"; version: string; url: string; downloadUrl?: string }
   | { status: "current"; version: string }
-  | { status: "error" };
+  | { status: "error"; reason?: "rate-limit" };
 
 const RELEASES_API = "https://api.github.com/repos/ocatechskill/ocawhiteboard/releases/latest";
+const RELEASE_CACHE_KEY = "ocawhiteboard.latestRelease.v1";
+/** Reuse a recent result instead of calling the API on every check. */
+const CACHE_TTL_MS = 60 * 60 * 1000;
+/** Keep serving a cached result while GitHub is rate-limiting or offline. */
+const STALE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Compare dotted version strings. Returns 1 if a is newer, -1 if older, 0 if equal. */
 export function compareVersions(a: string, b: string): number {
@@ -62,24 +67,87 @@ export function parseRelease(release: ReleaseInfo, current: string): UpdateCheck
   return { status: "current", version: current };
 }
 
+type ReleaseCache = {
+  etag: string | null;
+  release: ReleaseInfo;
+  checkedAt: number;
+};
+
+function readReleaseCache(): ReleaseCache | null {
+  try {
+    const raw = window.localStorage.getItem(RELEASE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ReleaseCache;
+    if (!parsed?.release || typeof parsed.checkedAt !== "number") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeReleaseCache(cache: ReleaseCache): void {
+  try {
+    window.localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    /* storage can be unavailable; caching is best-effort */
+  }
+}
+
+/** Use a recent cached result when GitHub is unavailable or rate-limiting. */
+function cachedOrError(
+  cache: ReleaseCache | null,
+  current: string,
+  reason?: "rate-limit",
+): UpdateCheck {
+  if (cache && Date.now() - cache.checkedAt < STALE_CACHE_TTL_MS) {
+    return parseRelease(cache.release, current);
+  }
+  return reason ? { status: "error", reason } : { status: "error" };
+}
+
 /** Ask GitHub for the latest release. Network errors return status "error". */
 export async function checkForUpdate(): Promise<UpdateCheck> {
+  const current = await getAppVersion();
+  const cache = readReleaseCache();
+  const now = Date.now();
+
+  // Serve a recent result without touching the API. This keeps repeated
+  // "Check for updates" clicks from burning the unauthenticated hourly quota.
+  if (cache && now - cache.checkedAt < CACHE_TTL_MS) {
+    return parseRelease(cache.release, current);
+  }
+
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch(RELEASES_API, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: controller.signal,
-      });
-      if (!response.ok) return { status: "error" };
+      const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
+      // A 304 revalidation does not count against the GitHub rate limit.
+      if (cache?.etag) headers["If-None-Match"] = cache.etag;
+
+      const response = await fetch(RELEASES_API, { headers, signal: controller.signal });
+
+      if (response.status === 304) {
+        if (!cache) return { status: "error" };
+        writeReleaseCache({ ...cache, checkedAt: now });
+        return parseRelease(cache.release, current);
+      }
+
+      if (!response.ok) {
+        const rateLimited =
+          response.status === 429 ||
+          (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0");
+        return cachedOrError(cache, current, rateLimited ? "rate-limit" : undefined);
+      }
+
       const data = (await response.json()) as ReleaseInfo;
-      return parseRelease(data, await getAppVersion());
+      writeReleaseCache({ etag: response.headers.get("etag"), release: data, checkedAt: now });
+      return parseRelease(data, current);
     } finally {
       window.clearTimeout(timer);
     }
   } catch {
-    return { status: "error" };
+    return cachedOrError(cache, current);
   }
 }
 

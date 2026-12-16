@@ -241,7 +241,9 @@ Open the release page to download the installer?`,
       }
       await showInfo(
         "Check for updates",
-        "The app could not check for updates. Check your connection and try again.",
+        result.reason === "rate-limit"
+          ? "GitHub is limiting update checks right now. Please try again in a few minutes."
+          : "The app could not check for updates. Check your connection and try again.",
       );
     },
     [ask, showInfo],
@@ -260,7 +262,11 @@ Open the release page to download the installer?`,
       if (result.status === "current") {
         setMessage(`Up to date (${result.version})`);
       } else {
-        setMessage("Could not check for updates. Check your connection.");
+        setMessage(
+          result.reason === "rate-limit"
+            ? "GitHub is limiting update checks. Try again shortly."
+            : "Could not check for updates. Check your connection.",
+        );
       }
       return;
     }
