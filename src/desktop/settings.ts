@@ -53,7 +53,12 @@ export function readSettings(): Settings {
     parsed = null;
   }
   const settings = normalizeSettings(parsed);
-  const legacyTheme = localStorage.getItem(THEME_KEY);
+  let legacyTheme: string | null = null;
+  try {
+    legacyTheme = localStorage.getItem(THEME_KEY);
+  } catch {
+    legacyTheme = null;
+  }
   if (isThemeChoice(legacyTheme)) {
     settings.theme = legacyTheme;
   }

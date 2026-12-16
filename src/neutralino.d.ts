@@ -21,11 +21,12 @@ interface NeutralinoApi {
     open(url: string): Promise<void>;
     execCommand(
       command: string,
-      options?: { background?: boolean; cwd?: string; args?: string[] },
-    ): Promise<{ exitCode?: number; stdOut?: string; stdErr?: string }>;
+      options?: { background?: boolean; cwd?: string },
+    ): Promise<{ pid?: number; exitCode?: number; stdOut?: string; stdErr?: string }>;
   };
   filesystem: {
     readFile(path: string): Promise<string>;
+    readBinaryFile(path: string): Promise<ArrayBuffer>;
     writeFile(path: string, data: string): Promise<void>;
     writeBinaryFile(path: string, data: ArrayBuffer): Promise<void>;
     createDirectory(path: string): Promise<void>;
@@ -55,7 +56,15 @@ interface NeutralinoApi {
   };
   app: {
     exit(code?: number): Promise<void>;
-    getConfig(): { version: string; [key: string]: any };
+    getConfig(): Promise<{ version: string; [key: string]: any }>;
+  };
+  computer: {
+    getOSInfo(): Promise<{
+      name: string;
+      description: string;
+      version: string;
+      vendor: string;
+    }>;
   };
 }
 

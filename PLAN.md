@@ -1,6 +1,6 @@
 # ocawhiteboard — offline Excalidraw-based whiteboard for the desktop
 
-Working title: **ocawhiteboard**. Status: Phase 0, Phase 1 and Phase 2 done; Phase 3 packaging and release workflow done; Phase 4 polish done; Phase 5 backlog selected (see below).
+Working title: **ocawhiteboard**. Status: Phase 0, Phase 1 and Phase 2 done; Phase 3 packaging, release workflow and in-app updates done; Phase 4 polish done; Phase 5 improvements in progress (see below).
 
 ## Decisions
 
@@ -79,7 +79,7 @@ Verified over WebView2 remote debugging: editor canvas and toolbar render, 234 f
 - [x] PNG / SVG export, Copy as image, theme choice (System / Light / Dark), About and shortcut dialogs
 - [x] CI build check on GitHub Actions (workflow runs `npm ci`, tests, build, Windows installer and Linux packages)
 - [x] Windows packaging: `npm run package` writes `dist/ocawhiteboard/` with the exe, the other platform binaries and `resources.neu`
-- [x] Windows installer: `npm run installer` runs the Neutralinojs builder and writes `dist/installer/ocawhiteboard-setup.exe` (48.9 MB; needs NSIS on `PATH`). A test install to `C:\Program Files\ocawhiteboard` worked: the app started, and it made a desktop shortcut, a Start menu shortcut and an entry in Apps & features. The setup has no version text in its Properties yet.
+- [x] Windows installer: `npm run installer` runs the Neutralinojs builder and writes `dist/installer/ocawhiteboard-setup.exe` (~18 MB; needs NSIS on `PATH`). A test install to `C:\Program Files\ocawhiteboard` worked: the app started, and it made a desktop shortcut, a Start menu shortcut and an entry in Apps & features. The installer now shows its version (FileVersion/ProductVersion) in Properties.
 - [x] Release workflow that attaches the setup file and Linux packages to a GitHub release on tags
 
 Prompts use an in-app dialog, not `os.showMessageBox`: the native message box closed by itself on WebView2 when tested. Native open/save dialogs are still used for files, and they work when checked by hand: library export wrote a v2 library file, library import read it back, and Save in the exit prompt wrote one file per dirty tab.
@@ -108,7 +108,7 @@ Image insert uses WebView2's own file picker (`showOpenFilePicker`), so CDP cann
 - [x] Windows installer with file associations, version text and uninstall details
 - [x] Linux packages (deb, AppImage) in CI; not checked by hand yet
 - [x] Update check at start-up and in Help > Check for updates; opens the release page
-- [ ] Download and install updates inside the app (needs an elevated installer and a hosted manifest) — see Phase 5
+- [x] Download and install updates inside the app: the Windows installer is downloaded, its SHA-256 checksum is verified against GitHub's release metadata, and it is launched. Opening the release page remains the fallback, and Linux users use it.
 - [ ] macOS packaging, signing and notarization
 
 ### Phase 4 — polish and hardening
@@ -129,11 +129,11 @@ Selected by the user on 15 Dec 2026. Work in this phase one item at a time.
 
 #### Suggested improvements (selected)
 
-- [ ] In-app update install: download and install a new version inside the app, with a hosted manifest. Today the app only opens the release page in the browser (see Phase 3).
+- [x] In-app update install: download and install a new version inside the app. The release check is cached and ETag-revalidated, the installer checksum is verified before launch, and failures fall back to the release page (see Phase 3).
 - [x] Command palette: search dialog for app actions (theme change, check for updates, open recent files). Basic palette is done in Phase 4; expand its actions if needed.
 - [x] File association: double-click `.owb` opens the app._done in Phase 3; verify by hand on Windows, and add the same check for Linux and macOS when those packages are tested.
 - [x] Recent thumbnails: small preview for each recent file. Done in Phase 2; make a new thumbnail at each save.
-- [ ] Feedback link: a button that opens GitHub Issues, pre-filled with the app version and the computer type (for example, Windows version).
+- [x] Feedback link: Help > Feedback opens GitHub Issues, pre-filled with the app version and the OS name/version.
 - [ ] Shortcut editor: a small screen (panel) where the user can change toolbar shortcut keys. Keep the old keys as the default.
 
 #### Future features (selected)

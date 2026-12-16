@@ -5,8 +5,8 @@ Offline-first desktop whiteboard built with [Neutralinojs](https://neutralino.js
 ## Requirements
 
 - Node.js 20+
-- Windows: WebView2 runtime (preinstalled on Windows 11)
-- Linux: WebKitGTK; macOS: WKWebView (built in)
+- Windows: WebView2 runtime (preinstalled on Windows 11); `curl` is included with Windows 10 1803+
+- Linux: WebKitGTK and `curl`; macOS: WKWebView and `curl` (both usually preinstalled)
 
 ## Setup
 
@@ -46,12 +46,14 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 | --- | --- |
 | `src/App.tsx` | Editor shell: toolbar, dirty state, open/save/export, recovery |
 | `src/desktop/files.ts` | Native open/save dialogs and file I/O (browser fallback included) |
-| `src/desktop/export.ts` | PNG/SVG generation through the editor API |
-| `src/desktop/env.ts` | Neutralino detection, init, window title |
+| `src/desktop/export.ts` | PNG/SVG/PDF generation through the editor API |
+| `src/desktop/env.ts` | Neutralino detection, init, app version, window title, external links |
 | `src/desktop/menu.ts` | Native File/View/Help menu and the actions it sends |
 | `src/desktop/session.ts` | Data folder, autosave snapshots, recent-file list |
 | `src/desktop/window.ts` | Save and restore window size and position |
-| `src/desktop/update.ts` | Check GitHub for a newer release |
+| `src/desktop/update.ts` | Check GitHub, download and verify the installer, launch it |
+| `src/desktop/settings.ts` | Theme and autosave settings stored in local storage |
+| `src/desktop/singleInstance.ts` | Single-instance lock and file handoff between windows |
 | `src/desktop/close.ts` | Window-close event and app exit |
 | `src/desktop/dialogs.ts` | Text for the About and shortcut dialogs |
 | `src/desktop/library.ts` | Library file read/write through the native dialogs |
@@ -70,7 +72,7 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 ## Desktop behaviour
 
 - **Local data folder:** recovery and recent-file data live in `<user data folder>/ocawhiteboard` (`%APPDATA%\ocawhiteboard` on Windows). The install folder stays read-only.
-- **Autosave:** while any drawing has unsaved changes, a snapshot of all dirty drawings is written every 5 seconds. It is removed when no drawing has unsaved changes or after a clean exit.
+- **Autosave:** while any drawing has unsaved changes, a snapshot of all dirty drawings is written on the interval chosen in Settings (5 seconds by default, or off). It is removed when no drawing has unsaved changes or after a clean exit.
 - **Crash recovery:** if a snapshot exists at start-up, the app asks whether to recover it. All unsaved drawings come back as tabs, with the same drawing active as before.
 - **Tabs:** each drawing opens in its own tab. Click a tab to switch, × or middle-click to close it, and + (or New) to add one. A dirty tab shows a dot; closing it asks to save first. Switching tabs keeps the scene, scroll position, and files in memory.
 - **Unsaved changes:** closing the window, or closing a dirty tab, asks to save first. When you exit with more than one unsaved drawing, all of them are saved in turn.
@@ -79,8 +81,8 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 - **Drag and drop:** drop a `.owb` drawing on the window to open it in a tab. The dropped copy has no file path, so the first save asks for a location.
 - **Library:** the File menu has Import library and Export library. Import reads a `.owblib` file and adds its items to the library panel. Export writes the current library to a `.owblib` file.
 - **Window:** the native title bar is off (`borderless`). The app draws its own bar with the name, file name, and Minimize/Maximize/Close buttons. Drag the bar to move the window; double-click it to maximize. Drag any edge or corner to resize it. The app remembers the last size and position.
-- **Updates:** at start-up the app asks GitHub for the latest release. If a newer version exists, it offers a button that opens the release page in the system browser. Help > Check for updates runs the same check by hand. The app stays offline if the check fails.
-- **Menu:** the native menu has File, View (theme) and Help (shortcuts, About). Shortcuts are handled in JavaScript because Neutralino does not register Windows/Linux accelerators.
+- **Updates:** at start-up the app asks GitHub for the latest release. If a newer version exists, it can download the Windows installer, verify its SHA-256 checksum, and launch it; opening the release page is also offered. Help > Check for updates runs the same check by hand. Results are cached for an hour and revalidated with ETags, so repeated checks stay under GitHub's rate limit. The app stays quiet if the check fails.
+- **Menu:** the native menu has File, Tabs, View (theme) and Help (command palette, settings, shortcuts, updates, feedback, About). Shortcuts are handled in JavaScript because Neutralino does not register Windows/Linux accelerators.
 
 Drawings are plain JSON with images embedded, saved as `.owb` files. The scene has the usual open shape, but its `type` is `owb`, so other drawing tools may refuse the file. Library files use `.owblib` and the `type` `owblib`.
 
@@ -88,7 +90,7 @@ Drawings are plain JSON with images embedded, saved as `.owb` files. The scene h
 
 - `window.EXCALIDRAW_ASSET_PATH` points at bundled `/assets/`, so fonts and locales load from disk.
 - Fonts, locales, and editor assets are copied from the installed package at build time.
-- Collaboration, share links, and AI features (which need a server) are not wired up. A Phase 0 check confirmed the app issues no requests outside its own local origin.
+- Collaboration, share links, and AI features (which need a server) are not wired up. The only network request the app makes is the update check against the GitHub releases API; everything else runs from the local bundle.
 
 ## From GitHub
 
@@ -102,7 +104,7 @@ npm run desktop
 
 The `bin/`, `resources/` and `public/assets/` folders are build output and are not committed. `npx neu update` fetches the runtime and `neutralino.js` again.
 
-The CI workflow (`.github/workflows/build.yml`) runs on every push and pull request to `main`. It builds the Windows installer and the Linux packages. When you push a tag like `v0.1.0`, it also creates a GitHub release with those files. The installer and uninstall entry show the version from `neutralino.config.json`.
+The CI workflow (`.github/workflows/build.yml`) runs on every push and pull request to `main`. It builds the Windows installer and the Linux packages. When you push a tag like `v0.1.5`, it also creates a GitHub release with those files. The installer and uninstall entry show the version from `neutralino.config.json`.
 
 ## License
 
@@ -110,10 +112,10 @@ MIT. See `LICENSE`, which also holds the notice for the bundled editor and other
 
 ## Limits
 
-- Updates open the release page; the app does not download or install updates by itself.
+- In-app updates download the Windows installer, verify its SHA-256 checksum, and launch it. Linux users are sent to the release page.
 - The app is built and tested on Windows. Linux packages come from CI but are not checked by hand.
 - There is no macOS package yet.
-- The editor has no command palette. `Ctrl+Shift+P` does nothing.
+- The command palette, settings, tabs, recent drawings and library import/export are covered by the native menu and the toolbar.
 - Collaboration, share links and AI features need a server and are not included.
 
 See `PLAN.md` for the full plan.

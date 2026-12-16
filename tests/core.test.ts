@@ -3,7 +3,7 @@ import { fileNameOf, parseScene, sceneFileText, withExtension } from "../src/des
 import { libraryFile, parseLibrary } from "../src/desktop/library";
 import { buildMenu } from "../src/desktop/menu";
 import { normalizeRecovery, normalizeSession } from "../src/desktop/session";
-import { compareVersions, parseRelease } from "../src/desktop/update";
+import { compareVersions, normalizeDigest, parseRelease, sha256Hex } from "../src/desktop/update";
 import { filterPaletteItems } from "../src/ui/CommandPalette";
 import { pdfPageSize } from "../src/desktop/pdfPage";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../src/desktop/settings";
@@ -124,6 +124,45 @@ describe("updates", () => {
 
   it("handles bad release data", () => {
     expect(parseRelease({}, "0.1.0")).toEqual({ status: "error" });
+  });
+
+  it("keeps the installer checksum from the release", () => {
+    const hex = "b".repeat(64);
+    const result = parseRelease(
+      {
+        tag_name: "v0.2.0",
+        html_url: "https://example.com",
+        assets: [
+          {
+            name: "ocawhiteboard-setup.exe",
+            browser_download_url: "https://example.com/setup.exe",
+            digest: `sha256:${hex.toUpperCase()}`,
+          },
+        ],
+      },
+      "0.1.0",
+    );
+    expect(result).toEqual({
+      status: "update",
+      version: "0.2.0",
+      url: "https://example.com",
+      downloadUrl: "https://example.com/setup.exe",
+      digest: hex,
+    });
+  });
+
+  it("normalizes a valid SHA-256 digest", () => {
+    const hex = "a".repeat(64);
+    expect(normalizeDigest(`sha256:${hex.toUpperCase()}`)).toBe(hex);
+    expect(normalizeDigest("sha256:not-hex")).toBeUndefined();
+    expect(normalizeDigest(undefined)).toBeUndefined();
+  });
+
+  it("computes a SHA-256 digest", async () => {
+    const bytes = new TextEncoder().encode("abc");
+    expect(await sha256Hex(bytes.buffer as ArrayBuffer)).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 });
 

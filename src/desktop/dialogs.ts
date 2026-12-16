@@ -15,9 +15,9 @@ export function shortcutsText(): string {
   ].join("\n");
 }
 
-export function aboutText(): string {
+export function aboutText(version: string = APP_VERSION): string {
   return [
-    `ocawhiteboard ${APP_VERSION}`,
+    `ocawhiteboard ${version}`,
     "An offline whiteboard for the desktop.",
     "",
     "Built with Neutralinojs and open-source parts.",

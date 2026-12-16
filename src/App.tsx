@@ -3,8 +3,8 @@ import { Excalidraw, getSceneVersion, restore, serializeAsJSON } from "@excalidr
 import type { ExcalidrawImperativeAPI, LibraryItem } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { exitApp, setCloseHandler } from "./desktop/close";
-import { APP_VERSION, aboutText, shortcutsText } from "./desktop/dialogs";
-import { getAppVersion, isDesktop, openExternal, setWindowTitle } from "./desktop/env";
+import { aboutText, shortcutsText } from "./desktop/dialogs";
+import { getAppVersion, isDesktop, nl, openExternal, setWindowTitle } from "./desktop/env";
 import { createPdf, createPng, createSvg } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
 import {
@@ -211,22 +211,67 @@ export default function App() {
     [ask],
   );
 
+  const installUpdate = useCallback(
+    async (update: Extract<UpdateCheck, { status: "update" }>): Promise<boolean> => {
+      const controller = new AbortController();
+      updateAbortRef.current = controller;
+      setUpdateProgress({ received: 0, total: 0 });
+      const outcome = await downloadAndStartUpdate(
+        update,
+        (received, total) => setUpdateProgress({ received, total }),
+        controller.signal,
+      );
+      const aborted = controller.signal.aborted;
+      if (!aborted) setUpdateProgress(null);
+      updateAbortRef.current = null;
+      if (outcome.status === "started") {
+        setMessage("The installer will open. Close the app before you install.");
+        return true;
+      }
+      if (aborted) return false;
+      const body =
+        outcome.reason === "checksum"
+          ? "The downloaded installer did not match the published checksum, so it was not run. Open the release page to download it yourself?"
+          : outcome.reason === "launch"
+            ? "The installer downloaded but could not be started. Open the release page to download it yourself?"
+            : "The download did not work. Open the release page instead?";
+      const answer = await ask({
+        title: "Update failed",
+        body,
+        cancelId: "later",
+        actions: [
+          { id: "open", label: "Open download page", primary: true },
+          { id: "later", label: "Later" },
+        ],
+      });
+      if (answer === "open") void openExternal(update.url);
+      return false;
+    },
+    [ask],
+  );
+
   const showUpdateResult = useCallback(
     async (result: UpdateCheck, manual: boolean) => {
       const current = await getAppVersion();
       if (result.status === "update") {
+        const canInstall = Boolean(result.downloadUrl);
         const answer = await ask({
           title: "Update available",
           body: `ocawhiteboard ${result.version} is available. You have ${current}.
 
-Open the release page to download the installer?`,
+Download and install it now, or open the release page?`,
           cancelId: "later",
           actions: [
-            { id: "open", label: "Open download page", primary: true },
+            ...(canInstall
+              ? [{ id: "install", label: "Download and install", primary: true }]
+              : []),
+            { id: "open", label: "Open download page", primary: !canInstall },
             { id: "later", label: "Later" },
           ],
         });
-        if (answer === "open") {
+        if (answer === "install") {
+          await installUpdate(result);
+        } else if (answer === "open") {
           void openExternal(result.url);
         }
         return;
@@ -246,7 +291,7 @@ Open the release page to download the installer?`,
           : "The app could not check for updates. Check your connection and try again.",
       );
     },
-    [ask, showInfo],
+    [ask, installUpdate, showInfo],
   );
 
   const handleCheckUpdates = useCallback(async () => {
@@ -270,31 +315,8 @@ Open the release page to download the installer?`,
       }
       return;
     }
-    const controller = new AbortController();
-    updateAbortRef.current = controller;
-    setUpdateProgress({ received: 0, total: 0 });
-    const started = await downloadAndStartUpdate(
-      result,
-      (received, total) => setUpdateProgress({ received, total }),
-      controller.signal,
-    );
-    if (!controller.signal.aborted) setUpdateProgress(null);
-    updateAbortRef.current = null;
-    if (started) {
-      setMessage("The installer will open. Close the app before you install.");
-    } else if (!controller.signal.aborted) {
-      const answer = await ask({
-        title: "Download failed",
-        body: "The download did not work. Open the release page instead?",
-        cancelId: "later",
-        actions: [
-          { id: "open", label: "Open download page", primary: true },
-          { id: "later", label: "Later" },
-        ],
-      });
-      if (answer === "open") void openExternal(result.url);
-    }
-  }, [ask]);
+    await installUpdate(result);
+  }, [installUpdate]);
 
   const resolvedTheme: "light" | "dark" = resolveTheme(theme, systemDark);
 
@@ -914,6 +936,28 @@ Open the release page to download the installer?`,
     }
   }, [ask, liveDirty, switchTo]);
 
+  const openFeedback = useCallback(async () => {
+    const version = await getAppVersion();
+    let os = "Unknown";
+    try {
+      if (isDesktop()) {
+        const info = await nl().computer.getOSInfo();
+        os = [info.name, info.version].filter(Boolean).join(" ") || info.description || "Unknown";
+      } else {
+        os = navigator.userAgent;
+      }
+    } catch {
+      /* keep the fallback */
+    }
+    const body = [`Version: ${version}`, `OS: ${os}`, "", "What happened?", ""].join("\n");
+    const url =
+      "https://github.com/ocatechskill/ocawhiteboard/issues/new?title=" +
+      encodeURIComponent(`ocawhiteboard ${version}`) +
+      "&body=" +
+      encodeURIComponent(body);
+    await openExternal(url);
+  }, []);
+
   const runAction = useCallback(
     (action: MenuAction, recentPath?: string) => {
       switch (action) {
@@ -951,34 +995,15 @@ Open the release page to download the installer?`,
           void showInfo("Keyboard shortcuts", shortcutsText());
           break;
         case "about":
-          void showInfo(`About ${APP_NAME}`, aboutText());
-          break;
-        case "share-link":
-          void showInfo("Share link", "Copy link feature coming in a future update.");
-          break;
-        case "presentation":
-          void showInfo("Presentation", "Start presentation mode feature coming in a future update.");
-          break;
-        case "ai-diagram":
-          void showInfo("AI diagram", "Text‑to‑diagram feature coming in a future update.");
-          break;
-        case "ai-mermaid":
-          void showInfo("Mermaid import", "Mermaid‑to‑Excalidraw feature coming in a future update.");
-          break;
-        case "ai-bring-your-own-key":
-          void showInfo("BYOK", "Bring‑your‑own‑key feature coming in a future update.");
+          void getAppVersion().then((version) =>
+            showInfo(`About ${APP_NAME}`, aboutText(version)),
+          );
           break;
         case "check-updates":
           void handleCheckUpdates();
           break;
         case "feedback":
-          void openExternal("https://github.com/ocatechskill/ocawhiteboard/issues/new?title=ocawhiteboard&body=Version%3A%20" + APP_VERSION);
-          break;
-        case "shortcut-editor":
-          void showInfo("Shortcut editor", "Keyboard shortcut editor coming in a future update.");
-          break;
-        case "dark-mode-fixes":
-          void showInfo("Dark‑mode fixes", "Check icons and images for dark theme. Fixes coming in a future update.");
+          void openFeedback();
           break;
         case "theme-system":
           setTheme("system");
@@ -1027,6 +1052,7 @@ Open the release page to download the installer?`,
       handleOpen,
       handleSave,
       handleSaveAs,
+      openFeedback,
       requestExit,
       showInfo,
       closeAllTabs,
@@ -1068,14 +1094,7 @@ Open the release page to download the installer?`,
     { id: "theme-dark", label: "Theme: Dark", keywords: "appearance color mode night" },
     { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys help hotkeys" },
     { id: "about", label: "About ocawhiteboard", keywords: "version info app" },
-    { id: "share-link", label: "Share link", keywords: "share link copy" },
-    { id: "presentation", label: "Presentation", keywords: "start presentation" },
-    { id: "ai-diagram", label: "AI diagram", keywords: "text to diagram" },
-    { id: "ai-mermaid", label: "Mermaid import", keywords: "mermaid to excalidraw" },
-    { id: "ai-bring-your-own-key", label: "BYOK", keywords: "bring your own key" },
     { id: "feedback", label: "Feedback", keywords: "open github issue" },
-    { id: "shortcut-editor", label: "Shortcut editor", keywords: "change keyboard shortcuts" },
-    { id: "dark-mode-fixes", label: "Dark‑mode fixes", keywords: "check icons dark theme" },
     { id: "recent-clear", label: "Clear recent files", keywords: "history remove list" },
     { id: "quit", label: "Exit", keywords: "close quit app" },
     { id: "rename-tab", label: "Rename tab...", shortcut: "F2", keywords: "tab name edit" },
@@ -1399,12 +1418,10 @@ Open the release page to download the installer?`,
           <button type="button" onClick={() => void handleSave()}>Save</button>
           <button type="button" onClick={() => void handleSaveAs()}>Save as</button>
           <span className="divider" />
-          <button type="button" onClick={() => void startDownloadAndInstall()}>Update</button>
+          <button type="button" onClick={() => void handleCheckUpdates()}>Check updates</button>
           <button type="button" onClick={() => void handleExportPng()}>PNG</button>
           <button type="button" onClick={() => void handleExportSvg()}>SVG</button>
           <button type="button" onClick={() => void handleExportPdf()}>PDF</button>
-          <button type="button" onClick={() => void runAction("share-link")}>Share</button>
-          <button type="button" onClick={() => void runAction("presentation")}>Presentation</button>
         </nav>
       </header>
 
