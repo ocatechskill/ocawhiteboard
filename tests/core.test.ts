@@ -7,6 +7,14 @@ import { compareVersions, normalizeDigest, parseRelease, sha256Hex } from "../sr
 import { filterPaletteItems } from "../src/ui/CommandPalette";
 import { pdfPageSize } from "../src/desktop/pdfPage";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../src/desktop/settings";
+import {
+  DEFAULT_SHORTCUTS,
+  eventToShortcut,
+  formatShortcut,
+  parseShortcut,
+  shortcutMatches,
+  SHORTCUT_ACTIONS,
+} from "../src/desktop/shortcuts";
 
 const scene = {
   type: "owb",
@@ -275,6 +283,7 @@ describe("settings", () => {
     expect(normalizeSettings({ theme: "dark", autosaveMs: 15000 })).toEqual({
       theme: "dark",
       autosaveMs: 15000,
+      shortcuts: DEFAULT_SETTINGS.shortcuts,
     });
     expect(normalizeSettings({ theme: "light", autosaveMs: 5999.9 }).autosaveMs).toBe(5999);
     expect(normalizeSettings({ theme: "dark", autosaveMs: 0 }).autosaveMs).toBe(0);
@@ -284,6 +293,7 @@ describe("settings", () => {
     expect(normalizeSettings({ theme: "blue", autosaveMs: 30000 })).toEqual({
       theme: "system",
       autosaveMs: 30000,
+      shortcuts: DEFAULT_SETTINGS.shortcuts,
     });
     expect(normalizeSettings({ theme: "dark", autosaveMs: -5 }).autosaveMs).toBe(5000);
     expect(normalizeSettings({ theme: "dark", autosaveMs: Number.NaN }).autosaveMs).toBe(5000);
@@ -294,5 +304,81 @@ describe("settings", () => {
     const menu = buildMenu({ theme: "system", recent: [] });
     const help = menu.find((item) => item.id === "help");
     expect(help?.menuItems?.some((item) => item.id === "settings")).toBe(true);
+  });
+});
+
+describe("shortcuts", () => {
+  it("parses modifier-plus-key shortcuts", () => {
+    expect(parseShortcut("Ctrl+N")).toEqual({
+      ctrl: true,
+      shift: false,
+      alt: false,
+      meta: false,
+      key: "n",
+    });
+    expect(parseShortcut("Ctrl+Shift+S")).toEqual({
+      ctrl: true,
+      shift: true,
+      alt: false,
+      meta: false,
+      key: "s",
+    });
+    expect(parseShortcut("F2")).toEqual({
+      ctrl: false,
+      shift: false,
+      alt: false,
+      meta: false,
+      key: "f2",
+    });
+    expect(parseShortcut("Ctrl+Alt+K")).toEqual({
+      ctrl: true,
+      shift: false,
+      alt: true,
+      meta: false,
+      key: "k",
+    });
+  });
+
+  it("rejects invalid shortcuts", () => {
+    expect(parseShortcut("")).toBeNull();
+    expect(parseShortcut("Foo+Bar")).toBeNull();
+    expect(parseShortcut("Ctrl+")).toBeNull();
+  });
+
+  it("formats parsed shortcuts back to display strings", () => {
+    expect(formatShortcut(parseShortcut("Ctrl+N")!)).toBe("Ctrl+N");
+    expect(formatShortcut(parseShortcut("Ctrl+Shift+S")!)).toBe("Ctrl+Shift+S");
+    expect(formatShortcut(parseShortcut("F2")!)).toBe("F2");
+  });
+
+  it("matches keyboard events against configured shortcuts", () => {
+    const ctrlN = { key: "n", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false };
+    const ctrlShiftS = { key: "s", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false };
+    const f2 = { key: "F2", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+    const plainN = { key: "n", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+
+    expect(shortcutMatches("Ctrl+N", ctrlN as KeyboardEvent)).toBe(true);
+    expect(shortcutMatches("Ctrl+N", plainN as KeyboardEvent)).toBe(false);
+    expect(shortcutMatches("Ctrl+Shift+S", ctrlShiftS as KeyboardEvent)).toBe(true);
+    expect(shortcutMatches("F2", f2 as KeyboardEvent)).toBe(true);
+    expect(shortcutMatches("Ctrl+N", ctrlShiftS as KeyboardEvent)).toBe(false);
+    expect(shortcutMatches(undefined, ctrlN as KeyboardEvent)).toBe(false);
+  });
+
+  it("converts keyboard events to shortcut strings", () => {
+    const ctrlN = { key: "n", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false };
+    const ctrlShiftS = { key: "s", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false };
+    const plainN = { key: "n", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+
+    expect(eventToShortcut(ctrlN as KeyboardEvent)).toBe("Ctrl+N");
+    expect(eventToShortcut(ctrlShiftS as KeyboardEvent)).toBe("Ctrl+Shift+S");
+    expect(eventToShortcut(plainN as KeyboardEvent)).toBeNull();
+  });
+
+  it("exposes default actions and shortcuts", () => {
+    expect(SHORTCUT_ACTIONS.length).toBeGreaterThan(0);
+    expect(DEFAULT_SHORTCUTS.new).toBe("Ctrl+N");
+    expect(DEFAULT_SHORTCUTS["save-as"]).toBe("Ctrl+Shift+S");
+    expect(DEFAULT_SHORTCUTS["rename-tab"]).toBe("F2");
   });
 });

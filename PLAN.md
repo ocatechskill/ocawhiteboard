@@ -134,7 +134,7 @@ Selected by the user on 15 Dec 2026. Work in this phase one item at a time.
 - [x] File association: double-click `.owb` opens the app._done in Phase 3; verify by hand on Windows, and add the same check for Linux and macOS when those packages are tested.
 - [x] Recent thumbnails: small preview for each recent file. Done in Phase 2; make a new thumbnail at each save.
 - [x] Feedback link: Help > Feedback opens GitHub Issues, pre-filled with the app version and the OS name/version.
-- [ ] Shortcut editor: a small screen (panel) where the user can change toolbar shortcut keys. Keep the old keys as the default.
+- [x] Shortcut editor: a small screen (panel) where the user can change toolbar shortcut keys. Keep the old keys as the default.
 
 #### Future features (selected)
 

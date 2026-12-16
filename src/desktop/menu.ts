@@ -14,6 +14,7 @@ export type MenuAction =
   | "library-import"
   | "library-export"
   | "shortcuts"
+  | "shortcut-editor"
   | "about"
   | "check-updates"
   | "feedback"

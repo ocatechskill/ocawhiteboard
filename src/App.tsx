@@ -45,9 +45,11 @@ import {
 import { forgetThumbnail } from "./desktop/thumbs";
 import { checkForUpdate, downloadAndStartUpdate, type UpdateCheck } from "./desktop/update";
 import { releaseSingleInstance, watchHandoff } from "./desktop/singleInstance";
+import { SHORTCUT_ACTIONS, shortcutMatches } from "./desktop/shortcuts";
 import { Dialog, type DialogRequest } from "./ui/Dialog";
 import { CommandPalette, type PaletteItem } from "./ui/CommandPalette";
 import { RecentPanel } from "./ui/RecentPanel";
+import { ShortcutEditorPanel } from "./ui/ShortcutEditorPanel";
 import { Tabs } from "./ui/Tabs";
 import { TitleBar } from "./ui/TitleBar";
 import { MenuBar } from "./ui/MenuBar";
@@ -98,6 +100,9 @@ export default function App() {
   const [message, setMessage] = useState<string | null>(null);
   const [theme, setTheme] = useState<"system" | "light" | "dark">(() => readSettings().theme);
   const [autosaveMs, setAutosaveMs] = useState<number>(() => readSettings().autosaveMs);
+  const [shortcuts, setShortcuts] = useState<Record<string, string>>(() =>
+    readSettings().shortcuts,
+  );
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false,
   );
@@ -109,6 +114,7 @@ export default function App() {
   const [sessionRestoreRequested, setSessionRestoreRequested] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [, setClosedTabs] = useState<Doc[]>([]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const updateAbortRef = useRef<AbortController | null>(null);
@@ -133,9 +139,13 @@ export default function App() {
   }, [activeId]);
 
   useEffect(() => {
-    saveSettings({ theme, autosaveMs: readSettings().autosaveMs });
+    saveSettings({ theme, autosaveMs: readSettings().autosaveMs, shortcuts });
     localStorage.setItem("ocawhiteboard.theme", theme);
-  }, [theme]);
+  }, [theme, shortcuts]);
+
+  useEffect(() => {
+    saveSettings({ ...readSettings(), shortcuts });
+  }, [shortcuts]);
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
@@ -199,8 +209,7 @@ export default function App() {
     localStorage.setItem("ocawhiteboard.theme", clean.theme);
   }, []);
 
-  const showInfo = useCallback(
-    async (title: string, body: string) => {
+  const showInfo = useCallback(    async (title: string, body: string) => {
       await ask({
         title,
         body,
@@ -992,7 +1001,7 @@ Download and install it now, or open the release page?`,
           void handleExportLibrary();
           break;
         case "shortcuts":
-          void showInfo("Keyboard shortcuts", shortcutsText());
+          void showInfo("Keyboard shortcuts", shortcutsText(shortcuts));
           break;
         case "about":
           void getAppVersion().then((version) =>
@@ -1028,6 +1037,9 @@ Download and install it now, or open the release page?`,
           break;
         case "settings":
           setSettingsOpen(true);
+          break;
+        case "shortcut-editor":
+          setShortcutsOpen(true);
           break;
         case "commands":
           setPaletteOpen(true);
@@ -1102,6 +1114,7 @@ Download and install it now, or open the release page?`,
     { id: "close-all", label: "Close all tabs", keywords: "tab close all" },
     { id: "reopen-tab", label: "Reopen closed tab", shortcut: "Ctrl+Shift+T", keywords: "tab reopen restore closed" },
     { id: "settings", label: "Settings...", keywords: "app preferences theme autosave appearance" },
+    { id: "shortcut-editor", label: "Shortcut editor", keywords: "keys hotkeys keybindings customize" },
     ...docs.map((doc) => ({
       id: `tab:${doc.id}`,
       label: `Go to tab: ${doc.name}`,
@@ -1344,29 +1357,37 @@ Download and install it now, or open the release page?`,
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.ctrlKey || event.metaKey;
-      if (!mod) return;
-      const key = event.key.toLowerCase();
-      if ((key === "p" && event.shiftKey) || (key === "k" && !event.shiftKey)) {
-        event.preventDefault();
-        setPaletteOpen((open) => !open);
-        return;
-      }
-      if (key === "s") {
-        event.preventDefault();
-        void (event.shiftKey ? handleSaveAs() : handleSave());
-      } else if (key === "o" && !event.shiftKey) {
-        event.preventDefault();
-        void handleOpen();
-      } else if (key === "n" && !event.shiftKey) {
-        event.preventDefault();
-        handleNew();
-      } else if (key === "c" && event.shiftKey) {
-        event.preventDefault();
-        void handleCopyImage();
-      } else if (key === "t" && event.shiftKey) {
-        event.preventDefault();
-        reopenClosedTab();
+      const matched = SHORTCUT_ACTIONS.find((action) => {
+        const shortcut = shortcuts[action.id] ?? action.default;
+        return shortcutMatches(shortcut, event);
+      });
+      if (!matched) return;
+      event.preventDefault();
+      switch (matched.id) {
+        case "new":
+          handleNew();
+          break;
+        case "open":
+          void handleOpen();
+          break;
+        case "save":
+          void handleSave();
+          break;
+        case "save-as":
+          void handleSaveAs();
+          break;
+        case "copy-image":
+          void handleCopyImage();
+          break;
+        case "rename-tab":
+          startRename(activeIdRef.current);
+          break;
+        case "reopen-tab":
+          reopenClosedTab();
+          break;
+        case "commands":
+          setPaletteOpen((open) => !open);
+          break;
       }
     };
     const onRenameKey = (event: KeyboardEvent) => {
@@ -1383,7 +1404,7 @@ Download and install it now, or open the release page?`,
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onRenameKey);
     };
-  }, [handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs, reopenClosedTab, startRename]);
+  }, [shortcuts, handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs, reopenClosedTab, startRename]);
 
   return (
     <div className="app">
@@ -1486,9 +1507,16 @@ Download and install it now, or open the release page?`,
       {dialog ? <Dialog request={dialog} onClose={closeDialog} /> : null}
       {settingsOpen ? (
         <SettingsPanel
-          settings={{ theme, autosaveMs }}
+          settings={{ theme, autosaveMs, shortcuts }}
           onChange={applySettings}
           onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
+      {shortcutsOpen ? (
+        <ShortcutEditorPanel
+          shortcuts={shortcuts}
+          onChange={(next) => setShortcuts(next)}
+          onClose={() => setShortcutsOpen(false)}
         />
       ) : null}
       {message ? <div className="toast">{message}</div> : null}

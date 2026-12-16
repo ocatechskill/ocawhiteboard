@@ -1,4 +1,5 @@
 import type { ThemeChoice } from "./menu";
+import { DEFAULT_SHORTCUTS } from "./shortcuts";
 
 const THEME_KEY = "ocawhiteboard.theme";
 const SETTINGS_KEY = "ocawhiteboard.settings";
@@ -6,11 +7,13 @@ const SETTINGS_KEY = "ocawhiteboard.settings";
 export type Settings = {
   theme: ThemeChoice;
   autosaveMs: number;
+  shortcuts: Record<string, string>;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   autosaveMs: 5000,
+  shortcuts: { ...DEFAULT_SHORTCUTS },
 };
 
 /** Autosave choices shown in the settings panel. 0 means off. */
@@ -38,7 +41,16 @@ export function normalizeSettings(value: unknown): Settings {
   if (typeof rawMs === "number" && Number.isFinite(rawMs) && rawMs >= 0) {
     autosaveMs = Math.floor(rawMs);
   }
-  return { theme, autosaveMs };
+  const rawShortcuts = record.shortcuts;
+  const shortcuts: Record<string, string> = { ...DEFAULT_SHORTCUTS };
+  if (rawShortcuts && typeof rawShortcuts === "object" && !Array.isArray(rawShortcuts)) {
+    for (const [key, value] of Object.entries(rawShortcuts as Record<string, unknown>)) {
+      if (typeof value === "string" && value.trim().length > 0) {
+        shortcuts[key] = value.trim();
+      }
+    }
+  }
+  return { theme, autosaveMs, shortcuts };
 }
 
 /** Read settings from local storage. The old theme key still wins for the theme. */

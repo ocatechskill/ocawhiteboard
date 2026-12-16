@@ -855,6 +855,169 @@ body {
   }
 }
 
+.shortcut-editor-panel {
+  width: min(640px, calc(100vw - 48px));
+  max-height: calc(100vh - 96px);
+  overflow: auto;
+  padding: 20px 22px 22px;
+  border: 1px solid #e4e4e7;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.shortcut-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #52525b;
+}
+
+.shortcut-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shortcut-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid #e4e4e7;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.shortcut-entry.recording {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.shortcut-entry.conflict {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.shortcut-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: #18181b;
+}
+
+.shortcut-button {
+  flex: 0 0 auto;
+  min-width: 110px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, Consolas, monospace;
+  color: #18181b;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.shortcut-button:hover {
+  border-color: #a1a1aa;
+}
+
+.shortcut-button.recording {
+  border-color: #2563eb;
+  background: #ffffff;
+  color: #2563eb;
+}
+
+.shortcut-button.conflict {
+  border-color: #dc2626;
+  background: #ffffff;
+  color: #dc2626;
+}
+
+.shortcut-capture-hint {
+  font-size: 11px;
+  color: #6b7280;
+  margin-left: 6px;
+}
+
+.shortcut-kbd-hint {
+  font-size: 11px;
+  color: #a1a1aa;
+  margin-left: 6px;
+}
+
+.shortcut-conflict {
+  font-size: 11px;
+  color: #dc2626;
+}
+
+@media (prefers-color-scheme: dark) {
+  .shortcut-editor-panel {
+    border-color: #2e2e2e;
+    background: #1e1e1e;
+  }
+
+  .shortcut-hint {
+    color: #a1a1aa;
+  }
+
+  .shortcut-entry {
+    border-color: #2e2e2e;
+    background: #27272a;
+  }
+
+  .shortcut-entry.recording {
+    border-color: #2563eb;
+    background: #172a4a;
+  }
+
+  .shortcut-entry.conflict {
+    border-color: #dc2626;
+    background: #3a1a1a;
+  }
+
+  .shortcut-label {
+    color: #e4e4e7;
+  }
+
+  .shortcut-button {
+    color: #e4e4e7;
+    background: #1e1e1e;
+    border-color: #3a3a3a;
+  }
+
+  .shortcut-button:hover {
+    border-color: #52525b;
+  }
+
+  .shortcut-button.recording {
+    border-color: #2563eb;
+    background: #1e1e1e;
+    color: #2563eb;
+  }
+
+  .shortcut-button.conflict {
+    border-color: #dc2626;
+    background: #1e1e1e;
+    color: #dc2626;
+  }
+
+  .shortcut-capture-hint {
+    color: #9ca3af;
+  }
+
+  .shortcut-kbd-hint {
+    color: #71717a;
+  }
+
+  .shortcut-conflict {
+    color: #f87171;
+  }
+}
+
 .recents-backdrop {
   position: fixed;
   inset: 0;
