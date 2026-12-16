@@ -38,6 +38,32 @@ export async function openExternal(url: string): Promise<void> {
   window.open(url, "_blank", "noopener");
 }
 
+/** Get the app version from Neutralino config, falling back to the static constant. */
+export async function getAppVersion(): Promise<string> {
+  try {
+    const fs = await nl().filesystem;
+    // Try multiple paths to find the config file
+    let content: string;
+    try {
+      content = await fs.readFile("neutralino.config.json");
+    } catch {
+      try {
+        content = await fs.readFile("src/desktop/../../neutralino.config.json");
+      } catch {
+        try {
+          content = await fs.readFile("./neutralino.config.json");
+        } catch {
+          return "0.1.0";
+        }
+      }
+    }
+    const config = JSON.parse(content);
+    return config.version ?? "0.1.0";
+  } catch {
+    return "0.1.0";
+  }
+}
+
 export async function setWindowTitle(title: string): Promise<void> {
   if (!isDesktop()) {
     document.title = title;

@@ -1,4 +1,4 @@
-import { nl } from "./env";
+import { nl, getAppVersion } from "./env";
 import { dataDir } from "./session";
 
 export type UpdateCheck =
@@ -74,7 +74,7 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
       });
       if (!response.ok) return { status: "error" };
       const data = (await response.json()) as ReleaseInfo;
-      return parseRelease(data, __APP_VERSION__);
+      return parseRelease(data, await getAppVersion());
     } finally {
       window.clearTimeout(timer);
     }
