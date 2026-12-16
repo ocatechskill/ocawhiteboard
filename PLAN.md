@@ -1,6 +1,6 @@
 # ocawhiteboard — offline Excalidraw-based whiteboard for the desktop
 
-Working title: **ocawhiteboard**. Status: Phase 0, Phase 1 and Phase 2 done; Phase 3 packaging, release workflow and in-app updates done; Phase 4 polish done; Phase 5 improvements in progress (see below).
+Working title: **ocawhiteboard**. Status: Phase 0, Phase 1, Phase 2, Phase 3, Phase 4 done; Phase 5 improvements in progress (see below).
 
 ## Decisions
 
