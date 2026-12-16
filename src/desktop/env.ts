@@ -17,10 +17,7 @@ export async function initDesktop(): Promise<boolean> {
   return true;
 }
 
-/**
- * Open a web link in the system browser. Without this an `<a href>` link in the
- * editor UI would navigate the whole app window away from the whiteboard.
- */
+/** Open a web link in the system browser. */
 export async function openExternal(url: string): Promise<void> {
   if (!/^https?:\/\//i.test(url)) {
     return;
@@ -34,33 +31,16 @@ export async function openExternal(url: string): Promise<void> {
   } catch {
     /* ignored */
   }
-  // Fall back to the system browser so the link always opens.
   window.open(url, "_blank", "noopener");
 }
 
-/** Get the app version from Neutralino config, falling back to the static constant. */
+/** Get the app version from Neutralino runtime config. */
 export async function getAppVersion(): Promise<string> {
   try {
-    const fs = await nl().filesystem;
-    // Try multiple paths to find the config file
-    let content: string;
-    try {
-      content = await fs.readFile("neutralino.config.json");
-    } catch {
-      try {
-        content = await fs.readFile("src/desktop/../../neutralino.config.json");
-      } catch {
-        try {
-          content = await fs.readFile("./neutralino.config.json");
-        } catch {
-          return "0.1.0";
-        }
-      }
-    }
-    const config = JSON.parse(content);
-    return config.version ?? "0.1.0";
+    const config = await nl().app.getConfig();
+    return config.version ?? __APP_VERSION__;
   } catch {
-    return "0.1.0";
+    return __APP_VERSION__;
   }
 }
 

@@ -37,7 +37,6 @@ interface NeutralinoApi {
     setDraggableRegion(
       element: HTMLElement | string,
       options?: {
-        /** Client library 6.11 reads `exclude`; the docs name it `exclusions`. */
         exclude?: (HTMLElement | string)[];
         exclusions?: (HTMLElement | string)[];
       },
@@ -56,6 +55,7 @@ interface NeutralinoApi {
   };
   app: {
     exit(code?: number): Promise<void>;
+    getConfig(): { version: string; [key: string]: any };
   };
 }
 

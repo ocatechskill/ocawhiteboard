@@ -4,7 +4,7 @@ import type { ExcalidrawImperativeAPI, LibraryItem } from "@excalidraw/excalidra
 import "@excalidraw/excalidraw/index.css";
 import { exitApp, setCloseHandler } from "./desktop/close";
 import { APP_VERSION, aboutText, shortcutsText } from "./desktop/dialogs";
-import { isDesktop, openExternal, setWindowTitle } from "./desktop/env";
+import { getAppVersion, isDesktop, openExternal, setWindowTitle } from "./desktop/env";
 import { createPdf, createPng, createSvg } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
 import {
@@ -213,10 +213,11 @@ export default function App() {
 
   const showUpdateResult = useCallback(
     async (result: UpdateCheck, manual: boolean) => {
+      const current = await getAppVersion();
       if (result.status === "update") {
         const answer = await ask({
           title: "Update available",
-          body: `ocawhiteboard ${result.version} is available. You have ${APP_VERSION}.
+          body: `ocawhiteboard ${result.version} is available. You have ${current}.
 
 Open the release page to download the installer?`,
           cancelId: "later",
@@ -234,7 +235,7 @@ Open the release page to download the installer?`,
       if (result.status === "current") {
         await showInfo(
           "Up to date",
-          `You have ocawhiteboard ${APP_VERSION}. This is the latest version.`,
+          `You have ocawhiteboard ${current}. This is the latest version.`,
         );
         return;
       }
@@ -257,7 +258,7 @@ Open the release page to download the installer?`,
     const result = await checkForUpdate();
     if (result.status !== "update") {
       if (result.status === "current") {
-        setMessage(`Up to date (${APP_VERSION})`);
+        setMessage(`Up to date (${result.version})`);
       } else {
         setMessage("Could not check for updates. Check your connection.");
       }
