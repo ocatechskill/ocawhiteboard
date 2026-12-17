@@ -63,7 +63,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
     defaultEndpoint: "https://api.groq.com/openai/v1",
     authHeader: "Authorization",
     requiresKey: true,
-    defaultModel: "llama-3.1-70b-versatile",
+    defaultModel: "llama-3.3-70b-versatile",
     keyPlaceholder: "gsk_...",
   },
   {
