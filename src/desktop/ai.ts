@@ -3,6 +3,8 @@
  * the network until the user explicitly configures a provider and clicks
  * "Generate". */
 
+import { mermaidToExcalidraw } from "./mermaid";
+
 export type AIProviderId =
   | "openai"
   | "anthropic"
@@ -404,8 +406,46 @@ export async function generateDiagram(
   return { elements: normalizeAIElements(elements) };
 }
 
-/** Try to extract a JSON array of Excalidraw elements from provider response. */
+/** Try to extract Excalidraw elements from provider response.
+ * The AI now returns Mermaid flowchart code, so we parse it into Excaladraw elements.
+ * Falls back to JSON parsing if the response contains JSON instead. */
 function extractElements(json: unknown, provider: AIProviderId): Array<Record<string, unknown>> {
+  /** Extract text content from provider response. */
+  const extractText = (): string | null => {
+    // Anthropic: content[0].text
+    if (provider === "anthropic") {
+      const anthropicJson = json as { content?: Array<{ text?: string }> };
+      const content = anthropicJson.content?.[0]?.text;
+      if (typeof content === "string") return content;
+    }
+    // Google: candidates[0].content.parts[0].text
+    if (provider === "google") {
+      const googleJson = json as any;
+      const text = googleJson.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (typeof text === "string") return text;
+    }
+    // OpenAI-compatible: choices[0].message.content
+    const choices = (json as any)?.choices;
+    if (Array.isArray(choices)) {
+      for (const choice of choices) {
+        const content = choice?.message?.content;
+        if (typeof content === "string") return content;
+      }
+    }
+    return null;
+  };
+
+  /** Try Mermaid parsing first. */
+  const text = extractText();
+  if (text && text.trim()) {
+    try {
+      const result = mermaidToExcalidraw(text);
+      if (result.elements.length > 0) return result.elements;
+    } catch {
+      /* fall through to JSON parsing */
+    }
+  }
+
   /** Check if a value looks like an Excalidraw element (has a type field). */
   const looksLikeElement = (value: unknown): value is Record<string, unknown> => {
     return value !== null && typeof value === "object" && "type" in (value as Record<string, unknown>);
@@ -453,7 +493,6 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     }
 
     // Bracket-matching: find a complete JSON array or object within the text.
-    // This handles cases where the model returns explanatory text before/after JSON.
     for (let i = 0; i < cleaned.length; i++) {
       const ch = cleaned[i];
       if (ch !== "[" && ch !== "{") continue;
@@ -495,53 +534,16 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     return null;
   };
 
-  // Anthropic: content[0].text contains JSON.
-  if (provider === "anthropic") {
-    const anthropicJson = json as { content?: Array<{ text?: string }> };
-    const content = anthropicJson.content?.[0]?.text;
-    if (typeof content === "string") {
-      const parsed = tryParseJSON(content);
-      if (parsed) {
-        const arr = extractFromParsed(parsed);
-        if (arr) return arr;
-      }
-    }
-    return [];
-  }
-
-  // Google: candidates[0].content.parts[0].text contains JSON.
-  if (provider === "google") {
-    const googleJson = json as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = googleJson.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (typeof text === "string") {
-      const parsed = tryParseJSON(text);
-      if (parsed) {
-        const arr = extractFromParsed(parsed);
-        if (arr) return arr;
-      }
-    }
-    return [];
-  }
-
-  // OpenAI-compatible: choices[0].message.content contains JSON.
-  const choices =
-    (json as { choices?: Array<{ message?: { content?: string } }> })?.choices;
-  if (Array.isArray(choices)) {
-    for (const choice of choices) {
-      const content = choice?.message?.content;
-      if (typeof content === "string") {
-        const parsed = tryParseJSON(content);
-        if (parsed) {
-          const arr = extractFromParsed(parsed);
-          if (arr) return arr;
-        }
-      }
+  // Try JSON parsing on the extracted text
+  if (text) {
+    const parsed = tryParseJSON(text);
+    if (parsed) {
+      const arr = extractFromParsed(parsed);
+      if (arr) return arr;
     }
   }
 
-  // Direct JSON array at top level.
+  // Direct JSON at top level.
   const direct = extractFromParsed(json);
   if (direct) return direct;
 
