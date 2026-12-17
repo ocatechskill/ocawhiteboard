@@ -17,10 +17,10 @@ export type MermaidParseResult = {
   edges: MermaidEdge[];
 };
 
-const NODE_ID = /([A-Za-z_][A-Za-z0-9_]*)\s*\[([^\]]*)\]/;
-const NODE_ELLIPSE = /([A-Za-z_][A-Za-z0-9_]*)\s*\(\(([^)]*)\)\)/;
-const NODE_DIAMOND = /([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]*)\}/;
-const EDGE = /([A-Za-z_][A-Za-z0-9_]*)\s*-->\s*(\|([^|]*)\|)?\s*([A-Za-z_][A-Za-z0-9_]*)/;
+const NODE_ID = /([A-Za-z_][A-Za-z0-9_-]*)\s*\[([^\]]*)\]/;
+const NODE_ELLIPSE = /([A-Za-z_][A-Za-z0-9_-]*)\s*\(\(([^)]*)\)\)/;
+const NODE_DIAMOND = /([A-Za-z_][A-Za-z0-9_-]*)\s*\{([^}]*)\}/;
+const EDGE = /([A-Za-z_][A-Za-z0-9_-]*)\s*-->\s*(\|([^|]*)\|)?\s*([A-Za-z_][A-Za-z0-9_-]*)/;
 
 const DIAGRAM_START = /^\s*(flowchart|graph)\s+(TD|TB|BT|LR|RL)\s*$/i;
 
