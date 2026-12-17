@@ -1047,15 +1047,9 @@ Download and install it now, or open the release page?`,
         case "shortcut-editor":
           setShortcutsOpen(true);
           break;
-        case "ai-diagram": {
-          const configured = ai.enabled && (ai.provider === "ollama" || ai.provider === "lmstudio" || Boolean(ai.apiKey));
-          if (!configured) {
-            setSettingsOpen(true);
-            return;
-          }
+        case "ai-diagram":
           setAIOpen(true);
           break;
-        }
         case "mermaid-import":
           setMermaidOpen(true);
           break;
@@ -1171,11 +1165,6 @@ Download and install it now, or open the release page?`,
       return;
     }
     if (id === "ai-diagram") {
-      const configured = ai.enabled && (ai.provider === "ollama" || ai.provider === "lmstudio" || Boolean(ai.apiKey));
-      if (!configured) {
-        setSettingsOpen(true);
-        return;
-      }
       setAIOpen(true);
       return;
     }
