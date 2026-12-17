@@ -248,23 +248,35 @@ You are a diagram generator. The user will describe a diagram in plain text.
 Reply with ONLY a valid JSON array of Excalidraw 2.x element objects, no
 markdown fences, no explanation, no extra text.
 
+CRITICAL: You must generate MULTIPLE elements for multi-step diagrams.
+- For a flowchart with N steps, generate N rectangle elements PLUS N-1 arrow elements connecting them.
+- Each element needs a UNIQUE id (v4 UUID format).
+- Rectangles: type "rectangle", include text, x, y, width, height.
+- Arrows: type "arrow", include startingPoint, endingPoint, points, startBinding, endBinding.
+
+Example flowchart with 2 steps:
+[
+  {"id": "550e8400-e29b-41d4-a716-446655440000", "type": "rectangle", "x": 200, "y": 200, "width": 200, "height": 80, "text": "Step 1", ...},
+  {"id": "550e8400-e29b-41d4-a716-446655440001", "type": "rectangle", "x": 500, "y": 200, "width": 200, "height": 80, "text": "Step 2", ...},
+  {"id": "550e8400-e29b-41d4-a716-446655440002", "type": "arrow", "x": 0, "y": 0, "width": 0, "height": 0, "startingPoint": {"x": 400, "y": 240}, "endingPoint": {"x": 500, "y": 240}, "points": [{"x": 0, "y": 0}, {"x": 100, "y": 0}], "startBinding": {"elementId": "550e8400-e29b-41d4-a716-446655440000", "focus": 0.5, "gap": 0}, "endBinding": {"elementId": "550e8400-e29b-41d4-a716-446655440001", "focus": 0.5, "gap": 0}, ...}
+]
+
 Each element must include: id, type, x, y, width, height, angle, strokeColor,
 backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity,
 groupIds, strokeSharpness, seed, version, versionNonce, isDeleted,
-boundElementIds, updated, link, locked.
+boundElementIds, updated, link, locked, elementIdType.
 
-Supported types: rectangle, diamond, ellipse, arrow, line, freedraw, text,
-image, embedding, frame.
+Supported types: rectangle, diamond, ellipse, arrow, line, text.
 
-For text elements, include "text" and "fontSize", "fontFamily", "textAlign",
+For text elements, include "text", "fontSize", "fontFamily", "textAlign",
 "verticalAlign", "baseline", "containerId", "originalText".
 
 For arrow/line elements, include "startingPoint", "endingPoint", "points",
 "lastCommittedPoint", "startBinding", "endBinding".
 
-Generate realistic coordinates on a 2000x1200 canvas. Use distinct IDs (v4
-UUIDs). Keep the diagram clean, spaced, and readable. Return only the JSON
-array.
+Generate realistic coordinates on a 2000x1200 canvas. Space elements at least
+200 pixels apart horizontally or vertically. Keep the diagram clean and
+readable. Return only the JSON array.
 `.trim();
 
 export type AIResult = { elements: Array<Record<string, unknown>> };
