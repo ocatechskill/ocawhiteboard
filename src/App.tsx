@@ -144,13 +144,10 @@ export default function App() {
   }, [activeId]);
 
   useEffect(() => {
-    saveSettings({ theme, autosaveMs: readSettings().autosaveMs, shortcuts, ai, settingsVersion: readSettings().settingsVersion });
+    const current = readSettings();
+    saveSettings({ theme, autosaveMs: current.autosaveMs, shortcuts, ai, settingsVersion: current.settingsVersion });
     localStorage.setItem("ocawhiteboard.theme", theme);
   }, [theme, shortcuts, ai]);
-
-  useEffect(() => {
-    saveSettings({ ...readSettings(), shortcuts });
-  }, [shortcuts]);
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
