@@ -1,0 +1,369 @@
+/** AI diagram generation service. Provider-agnostic: works with any
+ * OpenAI-compatible or native REST chat-completion API. Nothing is sent to
+ * the network until the user explicitly configures a provider and clicks
+ * "Generate". */
+
+export type AIProviderId =
+  | "openai"
+  | "anthropic"
+  | "google"
+  | "groq"
+  | "deepseek"
+  | "ollama"
+  | "lmstudio"
+  | "together"
+  | "custom";
+
+export type AIProviderPreset = {
+  id: AIProviderId;
+  label: string;
+  /** Default base URL for the provider's chat-completion endpoint. */
+  defaultEndpoint: string;
+  /** Auth header name: "Authorization" (Bearer) or "x-api-key". */
+  authHeader: "Authorization" | "x-api-key";
+  /** Whether an API key is required. Local providers (ollama/lmstudio) don't need one. */
+  requiresKey: boolean;
+  /** Default model name. */
+  defaultModel: string;
+  /** Placeholder hint for the API key field. */
+  keyPlaceholder: string;
+};
+
+export const AI_PROVIDERS: AIProviderPreset[] = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    defaultEndpoint: "https://api.openai.com/v1",
+    authHeader: "Authorization",
+    requiresKey: true,
+    defaultModel: "gpt-4o-mini",
+    keyPlaceholder: "sk-...",
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic (Claude)",
+    defaultEndpoint: "https://api.anthropic.com/v1",
+    authHeader: "x-api-key",
+    requiresKey: true,
+    defaultModel: "claude-3-5-sonnet-20241022",
+    keyPlaceholder: "sk-ant-...",
+  },
+  {
+    id: "google",
+    label: "Google (Gemini)",
+    defaultEndpoint: "https://generativelanguage.googleapis.com/v1beta",
+    authHeader: "x-api-key",
+    requiresKey: true,
+    defaultModel: "gemini-1.5-flash",
+    keyPlaceholder: "AIza...",
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    defaultEndpoint: "https://api.groq.com/openai/v1",
+    authHeader: "Authorization",
+    requiresKey: true,
+    defaultModel: "llama-3.1-70b-versatile",
+    keyPlaceholder: "gsk_...",
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    defaultEndpoint: "https://api.deepseek.com/v1",
+    authHeader: "Authorization",
+    requiresKey: true,
+    defaultModel: "deepseek-chat",
+    keyPlaceholder: "sk-...",
+  },
+  {
+    id: "ollama",
+    label: "Ollama (local)",
+    defaultEndpoint: "http://localhost:11434",
+    authHeader: "Authorization",
+    requiresKey: false,
+    defaultModel: "llama3.2",
+    keyPlaceholder: "not required",
+  },
+  {
+    id: "lmstudio",
+    label: "LM Studio (local)",
+    defaultEndpoint: "http://localhost:1234",
+    authHeader: "Authorization",
+    requiresKey: false,
+    defaultModel: "local-model",
+    keyPlaceholder: "not required",
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    defaultEndpoint: "https://api.together.xyz/v1",
+    authHeader: "Authorization",
+    requiresKey: true,
+    defaultModel: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    keyPlaceholder: "tgp_v1_...",
+  },
+  {
+    id: "custom",
+    label: "Custom (OpenAI-compatible)",
+    defaultEndpoint: "",
+    authHeader: "Authorization",
+    requiresKey: true,
+    defaultModel: "",
+    keyPlaceholder: "sk-...",
+  },
+];
+
+export function getProviderPreset(id: string): AIProviderPreset {
+  return AI_PROVIDERS.find((p) => p.id === id) ?? AI_PROVIDERS[AI_PROVIDERS.length - 1];
+}
+
+/** AI settings persisted in localStorage. */
+export type AISettings = {
+  enabled: boolean;
+  provider: AIProviderId;
+  endpoint: string;
+  apiKey: string;
+  model: string;
+};
+
+export const DEFAULT_AI_SETTINGS: AISettings = {
+  enabled: false,
+  provider: "openai",
+  endpoint: "",
+  apiKey: "",
+  model: "",
+};
+
+/** Errors raised by the AI service. */
+export type AIError =
+  | { type: "not-configured" }
+  | { type: "no-key" }
+  | { type: "network"; message: string }
+  | { type: "auth"; message: string }
+  | { type: "invalid-response"; message: string }
+  | { type: "unknown"; message: string };
+
+export class AIErrorClass extends Error {
+  constructor(public readonly error: AIError) {
+    super(error.type === "network" || error.type === "unknown" ? error.message : error.type);
+    this.name = "AIError";
+  }
+}
+
+/** Build a fetch request for the selected provider. */
+export function buildAIRequest(
+  settings: AISettings,
+  prompt: string,
+): { url: string; headers: Record<string, string>; body: unknown; signal?: AbortSignal } {
+  if (!settings.enabled) {
+    throw new AIErrorClass({ type: "not-configured" });
+  }
+  const preset = getProviderPreset(settings.provider);
+  if (preset.requiresKey && !settings.apiKey.trim()) {
+    throw new AIErrorClass({ type: "no-key" });
+  }
+  if (!settings.endpoint.trim()) {
+    throw new AIErrorClass({ type: "not-configured" });
+  }
+  if (!settings.model.trim()) {
+    throw new AIErrorClass({ type: "not-configured" });
+  }
+
+  const base = settings.endpoint.replace(/\/+$/, "");
+
+  // Provider-specific URL construction.
+  let url: string;
+  let headers: Record<string, string> = { "Content-Type": "application/json" };
+  let body: unknown;
+
+  switch (settings.provider) {
+    case "openai":
+    case "groq":
+    case "deepseek":
+    case "ollama":
+    case "lmstudio":
+    case "together":
+    case "custom": {
+      // OpenAI-compatible chat-completions endpoint.
+      url = `${base}/chat/completions`;
+      if (preset.authHeader === "Authorization" && settings.apiKey) {
+        headers["Authorization"] = `Bearer ${settings.apiKey}`;
+      }
+      body = {
+        model: settings.model,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.3,
+        stream: false,
+      };
+      break;
+    }
+    case "anthropic": {
+      url = `${base}/messages`;
+      if (settings.apiKey) {
+        headers["x-api-key"] = settings.apiKey;
+      }
+      headers["anthropic-version"] = "2023-06-01";
+      body = {
+        model: settings.model,
+        max_tokens: 4000,
+        system: systemPrompt,
+        messages: [{ role: "user", content: prompt }],
+      };
+      break;
+    }
+    case "google": {
+      url = `${base}/models/${settings.model}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
+      body = {
+        contents: [{ parts: [{ text: `${systemPrompt}\n\n${prompt}` }] }],
+        generationConfig: { temperature: 0.3 },
+      };
+      break;
+    }
+  }
+
+  return { url, headers, body };
+}
+
+/** System prompt asking the model to return Excalidraw element JSON. */
+const systemPrompt = `
+You are a diagram generator. The user will describe a diagram in plain text.
+Reply with ONLY a valid JSON array of Excalidraw 2.x element objects, no
+markdown fences, no explanation, no extra text.
+
+Each element must include: id, type, x, y, width, height, angle, strokeColor,
+backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity,
+groupIds, strokeSharpness, seed, version, versionNonce, isDeleted,
+boundElementIds, updated, link, locked.
+
+Supported types: rectangle, diamond, ellipse, arrow, line, freedraw, text,
+image, embedding, frame.
+
+For text elements, include "text" and "fontSize", "fontFamily", "textAlign",
+"verticalAlign", "baseline", "containerId", "originalText".
+
+For arrow/line elements, include "startingPoint", "endingPoint", "points",
+"lastCommittedPoint", "startBinding", "endBinding".
+
+Generate realistic coordinates on a 2000x1200 canvas. Use distinct IDs (v4
+UUIDs). Keep the diagram clean, spaced, and readable. Return only the JSON
+array.
+`.trim();
+
+export type AIResult = { elements: Array<Record<string, unknown>> };
+
+/** Call the AI provider and parse the response into Excalidraw elements. */
+export async function generateDiagram(
+  settings: AISettings,
+  prompt: string,
+  signal?: AbortSignal,
+): Promise<AIResult> {
+  const request = buildAIRequest(settings, prompt);
+
+  let response: Response;
+  try {
+    response = await fetch(request.url, {
+      method: "POST",
+      headers: request.headers,
+      body: JSON.stringify(request.body),
+      signal,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new AIErrorClass({ type: "network", message });
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw new AIErrorClass({ type: "auth", message: "Invalid API key or authentication failed." });
+  }
+  if (!response.ok) {
+    const message = await response.text().catch(() => response.statusText);
+    throw new AIErrorClass({
+      type: "network",
+      message: `HTTP ${response.status}: ${message.slice(0, 200)}`,
+    });
+  }
+
+  const json = (await response.json()) as unknown;
+  const elements = extractElements(json, settings.provider);
+  return { elements };
+}
+
+/** Extract Excalidraw element array from provider-specific response shapes. */
+function extractElements(json: unknown, provider: AIProviderId): Array<Record<string, unknown>> {
+  const asArray = (value: unknown): Array<Record<string, unknown>> | null => {
+    if (!Array.isArray(value)) return null;
+    if (
+      value.every(
+        (item) =>
+          item !== null &&
+          typeof item === "object" &&
+          "type" in (item as Record<string, unknown>) &&
+          "id" in (item as Record<string, unknown>),
+      )
+    ) {
+      return value as Array<Record<string, unknown>>;
+    }
+    return null;
+  };
+
+  // Anthropic: content[0].text contains JSON.
+  if (provider === "anthropic") {
+    const anthropicJson = json as { content?: Array<{ text?: string }> };
+    const content = anthropicJson.content?.[0]?.text;
+    if (typeof content === "string") {
+      const parsed = tryParseJSON(content);
+      if (parsed) return asArray(parsed) ?? [];
+    }
+    return [];
+  }
+
+  // Google: candidates[0].content.parts[0].text contains JSON.
+  if (provider === "google") {
+    const googleJson = json as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = googleJson.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (typeof text === "string") {
+      const parsed = tryParseJSON(text);
+      if (parsed) return asArray(parsed) ?? [];
+    }
+    return [];
+  }
+
+  // OpenAI-compatible: choices[0].message.content contains JSON.
+  const choices =
+    (json as { choices?: Array<{ message?: { content?: string } }> })?.choices;
+  if (Array.isArray(choices)) {
+    for (const choice of choices) {
+      const content = choice?.message?.content;
+      if (typeof content === "string") {
+        const parsed = tryParseJSON(content);
+        if (parsed) {
+          const arr = asArray(parsed);
+          if (arr) return arr;
+        }
+      }
+    }
+  }
+
+  // Direct JSON array at top level.
+  const direct = asArray(json);
+  if (direct) return direct;
+
+  return [];
+}
+
+/** Try to parse a string as JSON, stripping markdown fences if present. */
+function tryParseJSON(text: string): unknown {
+  let cleaned = text.trim();
+  // Strip ```json ... ``` fences.
+  cleaned = cleaned.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+}

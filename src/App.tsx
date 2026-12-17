@@ -58,6 +58,7 @@ import { BrandMenu } from "./ui/BrandMenu";
 import { BrandWelcome } from "./ui/BrandWelcome";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { normalizeSettings, readSettings, saveSettings, type Settings } from "./desktop/settings";
+import { AIDiagramPanel } from "./ui/AIDiagramPanel";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -103,6 +104,7 @@ export default function App() {
   const [shortcuts, setShortcuts] = useState<Record<string, string>>(() =>
     readSettings().shortcuts,
   );
+  const [ai, setAI] = useState(() => readSettings().ai);
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false,
   );
@@ -115,6 +117,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aiOpen, setAIOpen] = useState(false);
   const [, setClosedTabs] = useState<Doc[]>([]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const updateAbortRef = useRef<AbortController | null>(null);
@@ -139,9 +142,9 @@ export default function App() {
   }, [activeId]);
 
   useEffect(() => {
-    saveSettings({ theme, autosaveMs: readSettings().autosaveMs, shortcuts });
+    saveSettings({ theme, autosaveMs: readSettings().autosaveMs, shortcuts, ai });
     localStorage.setItem("ocawhiteboard.theme", theme);
-  }, [theme, shortcuts]);
+  }, [theme, shortcuts, ai]);
 
   useEffect(() => {
     saveSettings({ ...readSettings(), shortcuts });
@@ -205,6 +208,7 @@ export default function App() {
     const clean = normalizeSettings(next);
     setTheme(clean.theme);
     setAutosaveMs(clean.autosaveMs);
+    setAI(clean.ai);
     saveSettings(clean);
     localStorage.setItem("ocawhiteboard.theme", clean.theme);
   }, []);
@@ -1041,6 +1045,9 @@ Download and install it now, or open the release page?`,
         case "shortcut-editor":
           setShortcutsOpen(true);
           break;
+        case "ai-diagram":
+          setAIOpen(true);
+          break;
         case "commands":
           setPaletteOpen(true);
           break;
@@ -1115,6 +1122,7 @@ Download and install it now, or open the release page?`,
     { id: "reopen-tab", label: "Reopen closed tab", shortcut: "Ctrl+Shift+T", keywords: "tab reopen restore closed" },
     { id: "settings", label: "Settings...", keywords: "app preferences theme autosave appearance" },
     { id: "shortcut-editor", label: "Shortcut editor", keywords: "keys hotkeys keybindings customize" },
+    { id: "ai-diagram", label: "AI diagram from text", keywords: "ai artificial intelligence generate diagram" },
     ...docs.map((doc) => ({
       id: `tab:${doc.id}`,
       label: `Go to tab: ${doc.name}`,
@@ -1148,6 +1156,15 @@ Download and install it now, or open the release page?`,
     }
     if (id === "settings") {
       setSettingsOpen(true);
+      return;
+    }
+    if (id === "ai-diagram") {
+      const configured = ai.enabled && (ai.provider === "ollama" || ai.provider === "lmstudio" || Boolean(ai.apiKey));
+      if (!configured) {
+        setSettingsOpen(true);
+        return;
+      }
+      setAIOpen(true);
       return;
     }
     runAction(id as MenuAction);
@@ -1507,7 +1524,7 @@ Download and install it now, or open the release page?`,
       {dialog ? <Dialog request={dialog} onClose={closeDialog} /> : null}
       {settingsOpen ? (
         <SettingsPanel
-          settings={{ theme, autosaveMs, shortcuts }}
+          settings={{ theme, autosaveMs, shortcuts, ai }}
           onChange={applySettings}
           onClose={() => setSettingsOpen(false)}
         />
@@ -1517,6 +1534,17 @@ Download and install it now, or open the release page?`,
           shortcuts={shortcuts}
           onChange={(next) => setShortcuts(next)}
           onClose={() => setShortcutsOpen(false)}
+        />
+      ) : null}
+      {aiOpen ? (
+        <AIDiagramPanel
+          settings={ai}
+          api={api}
+          onClose={() => setAIOpen(false)}
+          onConfigure={() => {
+            setAIOpen(false);
+            setSettingsOpen(true);
+          }}
         />
       ) : null}
       {message ? <div className="toast">{message}</div> : null}

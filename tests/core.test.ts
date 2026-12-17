@@ -7,6 +7,7 @@ import { compareVersions, normalizeDigest, parseRelease, sha256Hex } from "../sr
 import { filterPaletteItems } from "../src/ui/CommandPalette";
 import { pdfPageSize } from "../src/desktop/pdfPage";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../src/desktop/settings";
+import { DEFAULT_AI_SETTINGS, AI_PROVIDERS, getProviderPreset } from "../src/desktop/ai";
 import {
   DEFAULT_SHORTCUTS,
   eventToShortcut,
@@ -284,6 +285,7 @@ describe("settings", () => {
       theme: "dark",
       autosaveMs: 15000,
       shortcuts: DEFAULT_SETTINGS.shortcuts,
+      ai: DEFAULT_AI_SETTINGS,
     });
     expect(normalizeSettings({ theme: "light", autosaveMs: 5999.9 }).autosaveMs).toBe(5999);
     expect(normalizeSettings({ theme: "dark", autosaveMs: 0 }).autosaveMs).toBe(0);
@@ -294,6 +296,7 @@ describe("settings", () => {
       theme: "system",
       autosaveMs: 30000,
       shortcuts: DEFAULT_SETTINGS.shortcuts,
+      ai: DEFAULT_AI_SETTINGS,
     });
     expect(normalizeSettings({ theme: "dark", autosaveMs: -5 }).autosaveMs).toBe(5000);
     expect(normalizeSettings({ theme: "dark", autosaveMs: Number.NaN }).autosaveMs).toBe(5000);
@@ -380,5 +383,62 @@ describe("shortcuts", () => {
     expect(DEFAULT_SHORTCUTS.new).toBe("Ctrl+N");
     expect(DEFAULT_SHORTCUTS["save-as"]).toBe("Ctrl+Shift+S");
     expect(DEFAULT_SHORTCUTS["rename-tab"]).toBe("F2");
+  });
+});
+
+describe("AI settings", () => {
+  it("has 8 provider presets plus custom", () => {
+    expect(AI_PROVIDERS.length).toBe(9);
+    const ids = AI_PROVIDERS.map((p) => p.id);
+    expect(ids).toContain("openai");
+    expect(ids).toContain("anthropic");
+    expect(ids).toContain("google");
+    expect(ids).toContain("groq");
+    expect(ids).toContain("deepseek");
+    expect(ids).toContain("ollama");
+    expect(ids).toContain("lmstudio");
+    expect(ids).toContain("together");
+    expect(ids).toContain("custom");
+  });
+
+  it("local providers do not require a key", () => {
+    const ollama = getProviderPreset("ollama");
+    const lmstudio = getProviderPreset("lmstudio");
+    expect(ollama.requiresKey).toBe(false);
+    expect(lmstudio.requiresKey).toBe(false);
+  });
+
+  it("cloud providers require a key", () => {
+    const openai = getProviderPreset("openai");
+    const anthropic = getProviderPreset("anthropic");
+    expect(openai.requiresKey).toBe(true);
+    expect(anthropic.requiresKey).toBe(true);
+  });
+
+  it("default AI settings are disabled with empty credentials", () => {
+    expect(DEFAULT_AI_SETTINGS.enabled).toBe(false);
+    expect(DEFAULT_AI_SETTINGS.provider).toBe("openai");
+    expect(DEFAULT_AI_SETTINGS.endpoint).toBe("");
+    expect(DEFAULT_AI_SETTINGS.apiKey).toBe("");
+    expect(DEFAULT_AI_SETTINGS.model).toBe("");
+  });
+
+  it("normalizeSettings preserves AI fields", () => {
+    const result = normalizeSettings({
+      theme: "dark",
+      autosaveMs: 10000,
+      ai: { enabled: true, provider: "ollama", endpoint: "http://localhost:11434", apiKey: "", model: "llama3.2" },
+    });
+    expect(result.ai.enabled).toBe(true);
+    expect(result.ai.provider).toBe("ollama");
+    expect(result.ai.endpoint).toBe("http://localhost:11434");
+    expect(result.ai.model).toBe("llama3.2");
+  });
+
+  it("normalizeSettings drops unknown AI provider", () => {
+    const result = normalizeSettings({
+      ai: { enabled: true, provider: "not-a-real-provider" as any },
+    });
+    expect(result.ai.provider).toBe("custom"); // falls back to custom
   });
 });

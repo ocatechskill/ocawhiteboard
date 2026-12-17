@@ -1,5 +1,6 @@
 import type { ThemeChoice } from "./menu";
 import { DEFAULT_SHORTCUTS } from "./shortcuts";
+import { DEFAULT_AI_SETTINGS, AI_PROVIDERS, type AIProviderId, type AISettings } from "./ai";
 
 const THEME_KEY = "ocawhiteboard.theme";
 const SETTINGS_KEY = "ocawhiteboard.settings";
@@ -8,12 +9,14 @@ export type Settings = {
   theme: ThemeChoice;
   autosaveMs: number;
   shortcuts: Record<string, string>;
+  ai: AISettings;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   autosaveMs: 5000,
   shortcuts: { ...DEFAULT_SHORTCUTS },
+  ai: { ...DEFAULT_AI_SETTINGS },
 };
 
 /** Autosave choices shown in the settings panel. 0 means off. */
@@ -50,7 +53,26 @@ export function normalizeSettings(value: unknown): Settings {
       }
     }
   }
-  return { theme, autosaveMs, shortcuts };
+
+  const rawAI = record.ai;
+  const ai: AISettings = { ...DEFAULT_AI_SETTINGS };
+  if (rawAI && typeof rawAI === "object" && !Array.isArray(rawAI)) {
+    const recordAI = rawAI as Record<string, unknown>;
+    if (typeof recordAI.enabled === "boolean") ai.enabled = recordAI.enabled;
+    const rawProvider = recordAI.provider;
+    if (typeof rawProvider === "string") {
+      if (AI_PROVIDERS.some((p) => p.id === rawProvider)) {
+        ai.provider = rawProvider as AIProviderId;
+      } else {
+        ai.provider = "custom";
+      }
+    }
+    if (typeof recordAI.endpoint === "string") ai.endpoint = recordAI.endpoint;
+    if (typeof recordAI.apiKey === "string") ai.apiKey = recordAI.apiKey;
+    if (typeof recordAI.model === "string") ai.model = recordAI.model;
+  }
+
+  return { theme, autosaveMs, shortcuts, ai };
 }
 
 /** Read settings from local storage. The old theme key still wins for the theme. */

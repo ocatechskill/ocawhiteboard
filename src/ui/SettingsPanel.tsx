@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { AI_PROVIDERS, getProviderPreset } from "../desktop/ai";
 import { AUTOSAVE_OPTIONS, type Settings } from "../desktop/settings";
 import type { ThemeChoice } from "../desktop/menu";
 
@@ -15,6 +16,9 @@ const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
 ];
 
 export function SettingsPanel({ settings, onChange, onClose }: Props) {
+  const [testStatus, setTestStatus] = useState<"idle" | "testing" | "ok" | "fail">("idle");
+  const [testMessage, setTestMessage] = useState<string | null>(null);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -25,6 +29,38 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
+
+  const preset = getProviderPreset(settings.ai.provider);
+
+  const testConnection = useCallback(async () => {
+    setTestStatus("testing");
+    setTestMessage(null);
+    try {
+      const response = await fetch(`${settings.ai.endpoint.replace(/\/+$/, "")}/models`, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          ...(settings.ai.apiKey && preset.authHeader === "Authorization"
+            ? { Authorization: `Bearer ${settings.ai.apiKey}` }
+            : settings.ai.apiKey
+              ? { "x-api-key": settings.ai.apiKey }
+              : {}),
+        },
+      });
+      if (response.ok) {
+        setTestStatus("ok");
+        setTestMessage("Connection successful.");
+      } else {
+        setTestStatus("fail");
+        setTestMessage(`Connection failed (HTTP ${response.status}).`);
+      }
+    } catch (error) {
+      setTestStatus("fail");
+      setTestMessage(
+        error instanceof Error ? error.message : "Connection failed.",
+      );
+    }
+  }, [settings.ai, preset]);
 
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
@@ -74,6 +110,117 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
           <p className="settings-hint">
             Autosave keeps a recovery copy of unsaved drawings. It does not save your files.
           </p>
+        </div>
+
+        <div className="settings-field">
+          <label htmlFor="settings-ai-enabled">AI diagram</label>
+          <input
+            id="settings-ai-enabled"
+            type="checkbox"
+            checked={settings.ai.enabled}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                ai: { ...settings.ai, enabled: event.target.checked },
+              })
+            }
+          />
+          <span className="settings-hint">
+            Enable AI diagram generation (sends prompts to an external AI service).
+          </span>
+        </div>
+
+        <div className="settings-field">
+          <label htmlFor="settings-ai-provider">AI provider</label>
+          <select
+            id="settings-ai-provider"
+            className="settings-select"
+            value={settings.ai.provider}
+            onChange={(event) => {
+              const next = event.target.value as typeof settings.ai.provider;
+              const p = getProviderPreset(next);
+              onChange({
+                ...settings,
+                ai: {
+                  ...settings.ai,
+                  provider: next,
+                  endpoint: settings.ai.endpoint || p.defaultEndpoint,
+                  model: settings.ai.model || p.defaultModel,
+                },
+              });
+            }}
+          >
+            {AI_PROVIDERS.map((provider) => (
+              <option key={provider.id} value={provider.id}>
+                {provider.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="settings-field">
+          <label htmlFor="settings-ai-endpoint">Endpoint URL</label>
+          <input
+            id="settings-ai-endpoint"
+            className="settings-input"
+            type="text"
+            value={settings.ai.endpoint}
+            placeholder={preset.defaultEndpoint}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                ai: { ...settings.ai, endpoint: event.target.value },
+              })
+            }
+          />
+        </div>
+
+        <div className="settings-field">
+          <label htmlFor="settings-ai-model">Model</label>
+          <input
+            id="settings-ai-model"
+            className="settings-input"
+            type="text"
+            value={settings.ai.model}
+            placeholder={preset.defaultModel}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                ai: { ...settings.ai, model: event.target.value },
+              })
+            }
+          />
+        </div>
+
+        <div className="settings-field">
+          <label htmlFor="settings-ai-key">API key</label>
+          <input
+            id="settings-ai-key"
+            className="settings-input"
+            type={settings.ai.provider === "ollama" || settings.ai.provider === "lmstudio" ? "text" : "password"}
+            value={settings.ai.apiKey}
+            placeholder={preset.keyPlaceholder}
+            disabled={!preset.requiresKey}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                ai: { ...settings.ai, apiKey: event.target.value },
+              })
+            }
+          />
+          {preset.requiresKey ? null : <span className="settings-hint">Not required for local providers.</span>}
+        </div>
+
+        <div className="settings-field ai-test">
+          <button
+            type="button"
+            onClick={testConnection}
+            disabled={testStatus === "testing" || !settings.ai.endpoint}
+          >
+            {testStatus === "testing" ? "Testing…" : "Test connection"}
+          </button>
+          {testStatus === "ok" && <span className="settings-hint ai-ok">{testMessage}</span>}
+          {testStatus === "fail" && <span className="settings-hint ai-fail">{testMessage}</span>}
         </div>
 
         <div className="dialog-actions">
