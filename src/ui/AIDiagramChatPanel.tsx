@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { generateDiagram, normalizeAIElements, genId } from "../desktop/ai";
+import { generateDiagram } from "../desktop/ai";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { AISettings } from "../desktop/ai";
 
@@ -87,14 +87,12 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
     try {
       const result = await generateDiagram(settings, prompt, controller.signal);
 
-      const mermaidCode = extractMermaidFromAI(result.elements);
-
       const assistantMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: "assistant",
         content: "Here's your diagram:",
-        mermaidCode,
-        diagramElements: normalizeAIElements(result.elements),
+        mermaidCode: result.mermaidCode,
+        diagramElements: result.elements,
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
@@ -310,28 +308,5 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
   function getProviderPreset(provider: string): { requiresKey: boolean } {
     const localProviders = new Set(["ollama", "lmstudio"]);
     return { requiresKey: !localProviders.has(provider) };
-  }
-
-  /** Extract Mermaid code from AI response elements or generate from prompt context. */
-  function extractMermaidFromAI(elements: Array<Record<string, unknown>>): string {
-    // If the AI returned Mermaid code directly in any element's text, use it
-    for (const el of elements) {
-      if (typeof el.text === "string" && el.text.includes("-->")) {
-        return el.text;
-      }
-    }
-    // Otherwise generate a simple Mermaid from the elements
-    const lines: string[] = ["flowchart TD"];
-    for (const el of elements) {
-      const id = String(el.id ?? genId());
-      const label = String(el.text ?? el.label ?? "Node");
-      const safeLabel = label.replace(/"/g, '\\"');
-      lines.push(`  ${id}["${safeLabel}"]`);
-    }
-    // Connect sequential nodes
-    for (let i = 1; i < elements.length; i++) {
-      lines.push(`  ${String(elements[i - 1].id ?? genId())} --> ${String(elements[i].id ?? genId())}`);
-    }
-    return lines.join("\n");
   }
 }

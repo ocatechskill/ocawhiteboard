@@ -272,7 +272,7 @@ Supported node shapes:
 Generate realistic, readable flowcharts. Space steps logically. Use
 descriptive node labels. Return only the Mermaid code.`.trim();
 
-export type AIResult = { elements: Array<Record<string, unknown>> };
+export type AIResult = { elements: Array<Record<string, unknown>>; mermaidCode: string };
 
 const NOW = Date.now();
 
@@ -360,6 +360,28 @@ export function normalizeAIElements(elements: Array<Record<string, unknown>>): A
   });
 }
 
+/** Extract text content from provider response for passing Mermaid code through. */
+const extractText = (json: unknown, provider: AIProviderId): string | null => {
+  if (provider === "anthropic") {
+    const anthropicJson = json as { content?: Array<{ text?: string }> };
+    const content = anthropicJson.content?.[0]?.text;
+    if (typeof content === "string") return content;
+  }
+  if (provider === "google") {
+    const googleJson = json as any;
+    const text = googleJson.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (typeof text === "string") return text;
+  }
+  const choices = (json as any)?.choices;
+  if (Array.isArray(choices)) {
+    for (const choice of choices) {
+      const content = choice?.message?.content;
+      if (typeof content === "string") return content;
+    }
+  }
+  return null;
+};
+
 /** Call the AI provider and parse the response into Excalidraw elements. */
 export async function generateDiagram(
   settings: AISettings,
@@ -393,6 +415,7 @@ export async function generateDiagram(
   }
 
   const json = (await response.json()) as unknown;
+  const rawText = extractText(json, settings.provider);
   const elements = extractElements(json, settings.provider);
 
   if (elements.length === 0) {
@@ -403,40 +426,15 @@ export async function generateDiagram(
     });
   }
 
-  return { elements: normalizeAIElements(elements) };
+  return { elements: normalizeAIElements(elements), mermaidCode: rawText ?? "" };
 }
 
 /** Try to extract Excalidraw elements from provider response.
  * The AI now returns Mermaid flowchart code, so we parse it into Excaladraw elements.
  * Falls back to JSON parsing if the response contains JSON instead. */
 function extractElements(json: unknown, provider: AIProviderId): Array<Record<string, unknown>> {
-  /** Extract text content from provider response. */
-  const extractText = (): string | null => {
-    // Anthropic: content[0].text
-    if (provider === "anthropic") {
-      const anthropicJson = json as { content?: Array<{ text?: string }> };
-      const content = anthropicJson.content?.[0]?.text;
-      if (typeof content === "string") return content;
-    }
-    // Google: candidates[0].content.parts[0].text
-    if (provider === "google") {
-      const googleJson = json as any;
-      const text = googleJson.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (typeof text === "string") return text;
-    }
-    // OpenAI-compatible: choices[0].message.content
-    const choices = (json as any)?.choices;
-    if (Array.isArray(choices)) {
-      for (const choice of choices) {
-        const content = choice?.message?.content;
-        if (typeof content === "string") return content;
-      }
-    }
-    return null;
-  };
-
-  /** Try Mermaid parsing first. */
-  const text = extractText();
+  /** Try Mermaid parsing first using the text already extracted at the caller level. */
+  const text = extractText(json, provider);
   if (text && text.trim()) {
     try {
       const result = mermaidToExcalidraw(text);
