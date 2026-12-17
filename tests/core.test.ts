@@ -7,7 +7,7 @@ import { compareVersions, normalizeDigest, parseRelease, sha256Hex } from "../sr
 import { filterPaletteItems } from "../src/ui/CommandPalette";
 import { pdfPageSize } from "../src/desktop/pdfPage";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../src/desktop/settings";
-import { DEFAULT_AI_SETTINGS, AI_PROVIDERS, getProviderPreset } from "../src/desktop/ai";
+import { DEFAULT_AI_SETTINGS, AI_PROVIDERS, getProviderPreset, normalizeAIElements } from "../src/desktop/ai";
 import {
   DEFAULT_SHORTCUTS,
   eventToShortcut,
@@ -442,5 +442,83 @@ describe("AI settings", () => {
       ai: { enabled: true, provider: "not-a-real-provider" as any },
     });
     expect(result.ai.provider).toBe("custom"); // falls back to custom
+  });
+
+  it("normalizeAIElements fills in missing required properties", () => {
+    const result = normalizeAIElements([
+      { id: "abc-123", type: "rectangle", x: 200, y: 100 },
+    ]);
+    expect(result.length).toBe(1);
+    expect(result[0].id).toBe("abc-123");
+    expect(result[0].type).toBe("rectangle");
+    expect(result[0].x).toBe(200);
+    expect(result[0].y).toBe(100);
+    expect(result[0].width).toBe(120);
+    expect(result[0].height).toBe(80);
+    expect(result[0].strokeColor).toBe("#000000");
+    expect(result[0].backgroundColor).toBe("#ffffff");
+    expect(result[0].groupIds).toEqual([]);
+    expect(result[0].isDeleted).toBe(false);
+    expect(result[0].boundElementIds).toBe(null);
+    expect(result[0].locked).toBe(false);
+    expect(typeof result[0].versionNonce).toBe("string");
+    expect(typeof result[0].updated).toBe("number");
+  });
+
+  it("normalizeAIElements generates IDs for elements without them", () => {
+    const result = normalizeAIElements([
+      { type: "rectangle", x: 50, y: 50, width: 100, height: 60 },
+    ]);
+    expect(result.length).toBe(1);
+    expect(typeof result[0].id).toBe("string");
+    expect(result[0].id.length).toBeGreaterThan(0);
+  });
+
+  it("normalizeAIElements clamps coordinates to canvas bounds", () => {
+    const result = normalizeAIElements([
+      { id: "a", type: "rectangle", x: -500, y: -300, width: 100, height: 60 },
+      { id: "b", type: "rectangle", x: 5000, y: 5000, width: 100, height: 60 },
+    ]);
+    expect(result[0].x).toBe(0);
+    expect(result[0].y).toBe(0);
+    expect(result[1].x).toBeLessThanOrEqual(1800);
+    expect(result[1].y).toBeLessThanOrEqual(1000);
+  });
+
+  it("normalizeAIElements uses defaults for invalid dimensions", () => {
+    const result = normalizeAIElements([
+      { id: "a", type: "rectangle", x: 100, y: 100, width: 0, height: -50 },
+    ]);
+    expect(result[0].width).toBe(120);
+    expect(result[0].height).toBe(80);
+  });
+
+  it("normalizeAIElements preserves text element fields", () => {
+    const result = normalizeAIElements([
+      { id: "a", type: "text", x: 100, y: 100, width: 100, height: 30, text: "Hello", fontSize: 18 },
+    ]);
+    expect(result[0].text).toBe("Hello");
+    expect(result[0].fontSize).toBe(18);
+    expect(result[0].textAlign).toBe("center");
+    expect(result[0].verticalAlign).toBe("middle");
+  });
+
+  it("normalizeAIElements preserves arrow element fields", () => {
+    const result = normalizeAIElements([
+      {
+        id: "a",
+        type: "arrow",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 60,
+        startingPoint: { x: 10, y: 10 },
+        endingPoint: { x: 90, y: 50 },
+      },
+    ]);
+    expect(result[0].startingPoint).toEqual({ x: 10, y: 10 });
+    expect(result[0].endingPoint).toEqual({ x: 90, y: 50 });
+    expect(result[0].startBinding).toEqual({ elementId: null, focus: 0.5, gap: 0 });
+    expect(result[0].endBinding).toEqual({ elementId: null, focus: 0.5, gap: 0 });
   });
 });

@@ -269,6 +269,91 @@ array.
 
 export type AIResult = { elements: Array<Record<string, unknown>> };
 
+const NOW = Date.now();
+
+function genId(): string {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+/** Normalize AI-generated elements to ensure they render on canvas.
+ * Fills in missing required Excalidraw properties with defaults and
+ * clamps coordinates to visible canvas area. */
+export function normalizeAIElements(elements: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  return elements.map((el) => {
+    const type = String(el.type ?? "rectangle");
+    const x = typeof el.x === "number" ? el.x : 200;
+    const y = typeof el.y === "number" ? el.y : 100;
+    const width = typeof el.width === "number" && el.width > 0 ? el.width : 120;
+    const height = typeof el.height === "number" && el.height > 0 ? el.height : 80;
+
+    const normalized: Record<string, unknown> = {
+      id: typeof el.id === "string" && el.id.length > 0 ? el.id : genId(),
+      type,
+      x: Math.max(0, Math.min(x, 1800)),
+      y: Math.max(0, Math.min(y, 1000)),
+      width: Math.min(width, 400),
+      height: Math.min(height, 300),
+      angle: typeof el.angle === "number" ? el.angle : 0,
+      strokeColor: typeof el.strokeColor === "string" ? el.strokeColor : "#000000",
+      backgroundColor: typeof el.backgroundColor === "string" ? el.backgroundColor : "#ffffff",
+      fillStyle: typeof el.fillStyle === "string" ? el.fillStyle : "hachure",
+      strokeWidth: typeof el.strokeWidth === "number" ? el.strokeWidth : 1,
+      strokeStyle: typeof el.strokeStyle === "string" ? el.strokeStyle : "solid",
+      roughness: typeof el.roughness === "number" ? el.roughness : 1,
+      opacity: typeof el.opacity === "number" ? el.opacity : 100,
+      groupIds: [],
+      strokeSharpness: typeof el.strokeSharpness === "string" ? el.strokeSharpness : "round",
+      seed: typeof el.seed === "number" ? el.seed : Math.floor(Math.random() * 1000000),
+      version: 1,
+      versionNonce: genId(),
+      isDeleted: false,
+      boundElementIds: null,
+      updated: NOW,
+      link: null,
+      locked: false,
+    };
+
+    // Text-specific fields.
+    if (type === "text") {
+      normalized.text = typeof el.text === "string" ? el.text : "Text";
+      normalized.fontSize = typeof el.fontSize === "number" ? el.fontSize : 16;
+      normalized.fontFamily = typeof el.fontFamily === "string" ? el.fontFamily : "1";
+      normalized.textAlign = typeof el.textAlign === "string" ? el.textAlign : "center";
+      normalized.verticalAlign = typeof el.verticalAlign === "string" ? el.verticalAlign : "middle";
+      normalized.baseline = el.baseline ?? 18;
+      normalized.containerId = el.containerId ?? null;
+      normalized.originalText = typeof el.originalText === "string" ? el.originalText : "Text";
+    }
+
+    // Arrow/line-specific fields.
+    if (type === "arrow" || type === "line") {
+      normalized.startingPoint = typeof el.startingPoint === "object" && el.startingPoint !== null
+        ? { x: typeof (el.startingPoint as Record<string, unknown>).x === "number" ? (el.startingPoint as Record<string, unknown>).x : 0, y: typeof (el.startingPoint as Record<string, unknown>).y === "number" ? (el.startingPoint as Record<string, unknown>).y : 0 }
+        : { x: 0, y: 0 };
+      normalized.endingPoint = typeof el.endingPoint === "object" && el.endingPoint !== null
+        ? { x: typeof (el.endingPoint as Record<string, unknown>).x === "number" ? (el.endingPoint as Record<string, unknown>).x : width, y: typeof (el.endingPoint as Record<string, unknown>).y === "number" ? (el.endingPoint as Record<string, unknown>).y : height }
+        : { x: width, y: height };
+      normalized.points = Array.isArray(el.points) ? el.points : [{ x: 0, y: 0 }, { x: width, y: height }];
+      normalized.lastCommittedPoint = null;
+      normalized.startBinding = typeof el.startBinding === "object" && el.startBinding !== null
+        ? { elementId: (el.startingPoint as Record<string, unknown>).elementId ?? null, focus: 0.5, gap: 0 }
+        : { elementId: null, focus: 0.5, gap: 0 };
+      normalized.endBinding = typeof el.endBinding === "object" && el.endBinding !== null
+        ? { elementId: (el.endingPoint as Record<string, unknown>).elementId ?? null, focus: 0.5, gap: 0 }
+        : { elementId: null, focus: 0.5, gap: 0 };
+      if (type === "arrow") {
+        normalized.text = typeof el.text === "string" ? el.text : "";
+      }
+    }
+
+    return normalized;
+  });
+}
+
 /** Call the AI provider and parse the response into Excalidraw elements. */
 export async function generateDiagram(
   settings: AISettings,
@@ -311,7 +396,8 @@ export async function generateDiagram(
       message: `The AI did not return a valid diagram. Response: ${preview}${JSON.stringify(json).length > 300 ? "..." : ""}`,
     });
   }
-  return { elements };
+
+  return { elements: normalizeAIElements(elements) };
 }
 
 /** Try to extract a JSON array of Excalidraw elements from provider response. */

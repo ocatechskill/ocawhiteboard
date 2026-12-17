@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { mermaidToExcalidraw } from "../desktop/mermaid";
+import { normalizeAIElements } from "../desktop/ai";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 type Props = {
@@ -33,8 +34,9 @@ export function MermaidImportPanel({ api, onClose }: Props) {
     try {
       const instance = api();
       const current = instance.getSceneElements();
+      const normalized = normalizeAIElements(elements);
       instance.updateScene({
-        elements: [...current, ...elements] as any,
+        elements: [...current, ...normalized] as any,
         appState: instance.getAppState(),
       });
       onClose();
