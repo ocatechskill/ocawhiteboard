@@ -242,48 +242,39 @@ export function buildAIRequest(
   return { url, headers, body };
 }
 
-/** System prompt asking the model to return Excalidraw element JSON. */
-const systemPrompt = `
-You are a diagram generator. The user will describe a diagram in plain text.
-Reply with ONLY a valid JSON array of Excalidraw 2.x element objects, no
-markdown fences, no explanation, no extra text.
+/** System prompt asking the model to return Mermaid flowchart code. */
+const systemPrompt = `You are a diagram generator. The user will describe a diagram in plain text.
+Reply with ONLY valid Mermaid flowchart syntax, no markdown fences, no
+explanation, no extra text.
 
-CRITICAL: You must generate MULTIPLE elements for multi-step diagrams.
-- For a flowchart with N steps, generate N rectangle elements PLUS N-1 arrow elements connecting them.
-- Each element needs a UNIQUE id (v4 UUID format).
-- Rectangles: type "rectangle", include text, x, y, width, height.
-- Arrows: type "arrow", include startingPoint, endingPoint, points, startBinding, endBinding.
+CRITICAL: For multi-step diagrams, generate MULTIPLE connected nodes.
+- For a flowchart with N steps, generate N nodes PLUS N-1 edges connecting them.
+- Use unique node IDs (A, B, C, ...) or descriptive IDs (collectData, analyzeResults, generateReport).
+- Each node needs a label in brackets: A[Collect Data]
+- Connect nodes with arrows: A --> B
+- Use flowchart TD (top-down) direction by default.
 
-Example flowchart with 2 steps:
-[
-  {"id": "550e8400-e29b-41d4-a716-446655440000", "type": "rectangle", "x": 200, "y": 200, "width": 200, "height": 80, "text": "Step 1", ...},
-  {"id": "550e8400-e29b-41d4-a716-446655440001", "type": "rectangle", "x": 500, "y": 200, "width": 200, "height": 80, "text": "Step 2", ...},
-  {"id": "550e8400-e29b-41d4-a716-446655440002", "type": "arrow", "x": 0, "y": 0, "width": 0, "height": 0, "startingPoint": {"x": 400, "y": 240}, "endingPoint": {"x": 500, "y": 240}, "points": [{"x": 0, "y": 0}, {"x": 100, "y": 0}], "startBinding": {"elementId": "550e8400-e29b-41d4-a716-446655440000", "focus": 0.5, "gap": 0}, "endBinding": {"elementId": "550e8400-e29b-41d4-a716-446655440001", "focus": 0.5, "gap": 0}, ...}
-]
+Example flowchart with 3 steps:
+flowchart TD
+    A[Start] --> B[Collect Data]
+    B --> C[Analyze Results]
+    C --> D[Generate Report]
+    D --> E[End]
 
-Each element must include: id, type, x, y, width, height, angle, strokeColor,
-backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity,
-groupIds, strokeSharpness, seed, version, versionNonce, isDeleted,
-boundElementIds, updated, link, locked, elementIdType.
+Supported node shapes:
+- A[label] - rectangle
+- A((label)) - ellipse
+- A{label} - diamond
+- A[/label/] - irregular
 
-Supported types: rectangle, diamond, ellipse, arrow, line, text.
-
-For text elements, include "text", "fontSize", "fontFamily", "textAlign",
-"verticalAlign", "baseline", "containerId", "originalText".
-
-For arrow/line elements, include "startingPoint", "endingPoint", "points",
-"lastCommittedPoint", "startBinding", "endBinding".
-
-Generate realistic coordinates on a 2000x1200 canvas. Space elements at least
-200 pixels apart horizontally or vertically. Keep the diagram clean and
-readable. Return only the JSON array.
-`.trim();
+Generate realistic, readable flowcharts. Space steps logically. Use
+descriptive node labels. Return only the Mermaid code.`.trim();
 
 export type AIResult = { elements: Array<Record<string, unknown>> };
 
 const NOW = Date.now();
 
-function genId(): string {
+export function genId(): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
     const v = c === "x" ? r : (r & 0x3) | 0x8;

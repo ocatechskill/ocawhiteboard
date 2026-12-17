@@ -58,7 +58,7 @@ import { BrandMenu } from "./ui/BrandMenu";
 import { BrandWelcome } from "./ui/BrandWelcome";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { normalizeSettings, readSettings, saveSettings, type Settings } from "./desktop/settings";
-import { AIDiagramPanel } from "./ui/AIDiagramPanel";
+import { AIDiagramChatPanel } from "./ui/AIDiagramChatPanel";
 import { MermaidImportPanel } from "./ui/MermaidImportPanel";
 
 const UNTITLED = "Untitled";
@@ -1524,7 +1524,7 @@ Download and install it now, or open the release page?`,
         />
       ) : null}
       {aiOpen ? (
-        <AIDiagramPanel
+        <AIDiagramChatPanel
           settings={ai}
           api={api}
           onClose={() => setAIOpen(false)}
