@@ -328,7 +328,24 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     return valid.length > 0 ? (valid as Array<Record<string, unknown>>) : null;
   };
 
-  /** Try to parse a string as JSON, stripping markdown fences and extra text. */
+  /** Helper: extract elements from a parsed value (array or object with elements key). */
+  const extractFromParsed = (parsed: unknown): Array<Record<string, unknown>> | null => {
+    if (Array.isArray(parsed)) {
+      return asElementArray(parsed);
+    }
+    if (parsed !== null && typeof parsed === "object") {
+      const obj = parsed as Record<string, unknown>;
+      if (Array.isArray(obj.elements)) {
+        return asElementArray(obj.elements);
+      }
+      if (looksLikeElement(parsed)) {
+        return [parsed];
+      }
+    }
+    return null;
+  };
+
+  /** Try to parse a string as JSON, handling markdown fences and embedded JSON within text. */
   const tryParseJSON = (text: string): unknown => {
     let cleaned = text.trim();
 
@@ -342,18 +359,47 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
       const parsed = JSON.parse(cleaned);
       return parsed;
     } catch {
-      /* fall through to array extraction */
+      /* fall through to embedded extraction */
     }
 
-    // Try to extract a JSON array from within the text (find first [ ... last ]).
-    const first = cleaned.indexOf("[");
-    const last = cleaned.lastIndexOf("]");
-    if (first !== -1 && last !== -1 && last > first) {
-      const slice = cleaned.slice(first, last + 1);
-      try {
-        return JSON.parse(slice);
-      } catch {
-        return null;
+    // Bracket-matching: find a complete JSON array or object within the text.
+    // This handles cases where the model returns explanatory text before/after JSON.
+    for (let i = 0; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (ch !== "[" && ch !== "{") continue;
+
+      const opening = ch;
+      const closing = opening === "[" ? "]" : "}";
+      let depth = 0;
+      let inString = false;
+      let escape = false;
+
+      for (let j = i; j < cleaned.length; j++) {
+        const c = cleaned[j];
+        if (escape) {
+          escape = false;
+          continue;
+        }
+        if (c === "\\") {
+          escape = true;
+          continue;
+        }
+        if (inString) {
+          if (c === '"') inString = false;
+          continue;
+        }
+        if (c === '"') { inString = true; continue; }
+        if (c === opening) depth++;
+        if (c === closing) {
+          depth--;
+          if (depth === 0) {
+            try {
+              return JSON.parse(cleaned.slice(i, j + 1));
+            } catch {
+              break;
+            }
+          }
+        }
       }
     }
     return null;
@@ -366,12 +412,8 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     if (typeof content === "string") {
       const parsed = tryParseJSON(content);
       if (parsed) {
-        if (Array.isArray(parsed)) {
-          const arr = asElementArray(parsed);
-          if (arr) return arr;
-        } else if (looksLikeElement(parsed)) {
-          return [parsed];
-        }
+        const arr = extractFromParsed(parsed);
+        if (arr) return arr;
       }
     }
     return [];
@@ -386,12 +428,8 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     if (typeof text === "string") {
       const parsed = tryParseJSON(text);
       if (parsed) {
-        if (Array.isArray(parsed)) {
-          const arr = asElementArray(parsed);
-          if (arr) return arr;
-        } else if (looksLikeElement(parsed)) {
-          return [parsed];
-        }
+        const arr = extractFromParsed(parsed);
+        if (arr) return arr;
       }
     }
     return [];
@@ -406,25 +444,16 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
       if (typeof content === "string") {
         const parsed = tryParseJSON(content);
         if (parsed) {
-          if (Array.isArray(parsed)) {
-            const arr = asElementArray(parsed);
-            if (arr) return arr;
-          } else if (looksLikeElement(parsed)) {
-            return [parsed];
-          }
+          const arr = extractFromParsed(parsed);
+          if (arr) return arr;
         }
       }
     }
   }
 
   // Direct JSON array at top level.
-  const direct = asElementArray(json);
+  const direct = extractFromParsed(json);
   if (direct) return direct;
-
-  // Direct single element object at top level.
-  if (looksLikeElement(json)) {
-    return [json as Record<string, unknown>];
-  }
 
   return [];
 }
