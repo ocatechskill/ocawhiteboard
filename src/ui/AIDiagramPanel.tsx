@@ -22,8 +22,9 @@ export function AIDiagramPanel({
   onConfigure,
 }: Props) {
   const [prompt, setPrompt] = useState("");
-  const [status, setStatus] = useState<"idle" | "generating" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "generating" | "done" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [elementCount, setElementCount] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -65,6 +66,12 @@ export function AIDiagramPanel({
     try {
       const result = await generateDiagram(settings, prompt, controller.signal);
 
+      if (result.elements.length === 0) {
+        setStatus("error");
+        setError("The AI returned no diagram elements. Try rephrasing your prompt.");
+        return;
+      }
+
       // Insert generated elements into the active canvas.
       const instance = api();
       const current = instance.getSceneElements();
@@ -73,8 +80,8 @@ export function AIDiagramPanel({
         appState: instance.getAppState(),
       });
 
-      setStatus("idle");
-      onClose();
+      setElementCount(result.elements.length);
+      setStatus("done");
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setStatus("error");
@@ -124,19 +131,44 @@ export function AIDiagramPanel({
               />
             </div>
             <div className="dialog-actions">
-              <button type="button" onClick={onClose}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={handleGenerate}
-                disabled={status === "generating" || !prompt.trim()}
-              >
-                {status === "generating" ? "Generating…" : "Generate diagram"}
-              </button>
+              {status === "done" ? (
+                <>
+                  <button type="button" onClick={onClose}>
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={onClose}
+                  >
+                    Done ({elementCount} element(s) inserted)
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" onClick={onClose}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={handleGenerate}
+                    disabled={status === "generating" || !prompt.trim()}
+                  >
+                    {status === "generating" ? "Generating…" : "Generate diagram"}
+                  </button>
+                </>
+              )}
             </div>
             {error && <p className="ai-error">{error}</p>}
+
+            {status === "done" && (
+              <div className="ai-result">
+                <p>
+                  {elementCount} element(s) generated and inserted into the canvas.
+                </p>
+              </div>
+            )}
           </>
         )}
       </section>
