@@ -1047,9 +1047,15 @@ Download and install it now, or open the release page?`,
         case "shortcut-editor":
           setShortcutsOpen(true);
           break;
-        case "ai-diagram":
+        case "ai-diagram": {
+          const configured = ai.enabled && (ai.provider === "ollama" || ai.provider === "lmstudio" || Boolean(ai.apiKey));
+          if (!configured) {
+            setSettingsOpen(true);
+            return;
+          }
           setAIOpen(true);
           break;
+        }
         case "mermaid-import":
           setMermaidOpen(true);
           break;
@@ -1111,6 +1117,7 @@ Download and install it now, or open the release page?`,
     { id: "copy-image", label: "Copy as image", shortcut: "Ctrl+Shift+C", keywords: "clipboard png copy" },
     { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
     { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
+    { id: "mermaid-import", label: "Mermaid to ocawhiteboard", keywords: "mermaid diagram text convert" },
     { id: "check-updates", label: "Check for updates", keywords: "version release newer" },
     { id: "update-install", label: "Download and install update", keywords: "install upgrade download" },
     { id: "theme-system", label: "Theme: System", keywords: "appearance color mode" },
@@ -1170,6 +1177,10 @@ Download and install it now, or open the release page?`,
         return;
       }
       setAIOpen(true);
+      return;
+    }
+    if (id === "mermaid-import") {
+      setMermaidOpen(true);
       return;
     }
     runAction(id as MenuAction);
@@ -1452,29 +1463,6 @@ Download and install it now, or open the release page?`,
         onCloseOther={(id) => void closeOtherTabs(id)}
         onCloseAll={() => void closeAllTabs()}
       />
-
-      <header className="toolbar">
-        <nav className="actions">
-          <button type="button" onClick={() => void handleOpen()}>Open</button>
-          <button type="button" onClick={() => setRecentOpen(true)}>Recent</button>
-          <button type="button" onClick={() => setPaletteOpen(true)} title="Ctrl+Shift+P">Commands</button>
-          <button type="button" onClick={() => void handleSave()}>Save</button>
-          <button type="button" onClick={() => void handleSaveAs()}>Save as</button>
-          <span className="divider" />
-          <button type="button" onClick={() => void handleCheckUpdates()}>Check updates</button>
-          <button type="button" onClick={() => void handleExportPng()}>PNG</button>
-          <button type="button" onClick={() => void handleExportSvg()}>SVG</button>
-          <button type="button" onClick={() => void handleExportPdf()}>PDF</button>
-          <span className="divider" />
-          <span className="toolbar-section-label">Generate</span>
-          <button type="button" onClick={() => setMermaidOpen(true)} title="Mermaid to diagram">
-            Mermaid to ocawhiteboard
-          </button>
-          <button type="button" onClick={() => setAIOpen(true)} title="Text To Diagram">
-            Text To Diagram
-          </button>
-        </nav>
-      </header>
 
       <main className="canvas">
         <Excalidraw

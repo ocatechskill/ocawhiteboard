@@ -108,6 +108,8 @@ export function buildMenu(context: MenuContext): MenuItem[] {
         { id: "commands", text: "Command palette...", shortcut: "Ctrl+Shift+P" },
         { id: "settings", text: "Settings..." },
         { id: "shortcuts", text: "Keyboard shortcuts" },
+        { id: "mermaid-import", text: "Mermaid to ocawhiteboard" },
+        { id: "ai-diagram", text: "Text To Diagram" },
         { id: "check-updates", text: "Check for updates" },
         { id: "feedback", text: "Feedback" },
         { id: "about", text: "About ocawhiteboard" },
