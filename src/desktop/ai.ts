@@ -188,7 +188,6 @@ export function buildAIRequest(
 
   const base = settings.endpoint.replace(/\/+$/, "");
 
-  // Provider-specific URL construction.
   let url: string;
   let headers: Record<string, string> = { "Content-Type": "application/json" };
   let body: unknown;
@@ -201,7 +200,6 @@ export function buildAIRequest(
     case "lmstudio":
     case "together":
     case "custom": {
-      // OpenAI-compatible chat-completions endpoint.
       url = `${base}/chat/completions`;
       if (preset.authHeader === "Authorization" && settings.apiKey) {
         headers["Authorization"] = `Bearer ${settings.apiKey}`;
@@ -305,21 +303,28 @@ export async function generateDiagram(
 
   const json = (await response.json()) as unknown;
   const elements = extractElements(json, settings.provider);
+
+  if (elements.length === 0) {
+    const preview = JSON.stringify(json).slice(0, 300);
+    throw new AIErrorClass({
+      type: "invalid-response",
+      message: `The AI did not return a valid diagram. Response: ${preview}${JSON.stringify(json).length > 300 ? "..." : ""}`,
+    });
+  }
   return { elements };
 }
 
 /** Try to extract a JSON array of Excalidraw elements from provider response. */
 function extractElements(json: unknown, provider: AIProviderId): Array<Record<string, unknown>> {
-  /** Check if a value looks like an array of Excalidraw elements. */
+  /** Check if a value looks like an Excalidraw element (has a type field). */
+  const looksLikeElement = (value: unknown): value is Record<string, unknown> => {
+    return value !== null && typeof value === "object" && "type" in (value as Record<string, unknown>);
+  };
+
+  /** Check if an array contains at least one element-like object. */
   const asElementArray = (value: unknown): Array<Record<string, unknown>> | null => {
     if (!Array.isArray(value) || value.length === 0) return null;
-    const valid = value.filter(
-      (item) =>
-        item !== null &&
-        typeof item === "object" &&
-        "type" in (item as Record<string, unknown>) &&
-        "id" in (item as Record<string, unknown>),
-    );
+    const valid = value.filter(looksLikeElement);
     return valid.length > 0 ? (valid as Array<Record<string, unknown>>) : null;
   };
 
@@ -334,7 +339,8 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
 
     // Direct parse attempt.
     try {
-      return JSON.parse(cleaned);
+      const parsed = JSON.parse(cleaned);
+      return parsed;
     } catch {
       /* fall through to array extraction */
     }
@@ -360,8 +366,12 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     if (typeof content === "string") {
       const parsed = tryParseJSON(content);
       if (parsed) {
-        const arr = asElementArray(parsed);
-        if (arr) return arr;
+        if (Array.isArray(parsed)) {
+          const arr = asElementArray(parsed);
+          if (arr) return arr;
+        } else if (looksLikeElement(parsed)) {
+          return [parsed];
+        }
       }
     }
     return [];
@@ -376,8 +386,12 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     if (typeof text === "string") {
       const parsed = tryParseJSON(text);
       if (parsed) {
-        const arr = asElementArray(parsed);
-        if (arr) return arr;
+        if (Array.isArray(parsed)) {
+          const arr = asElementArray(parsed);
+          if (arr) return arr;
+        } else if (looksLikeElement(parsed)) {
+          return [parsed];
+        }
       }
     }
     return [];
@@ -392,8 +406,12 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
       if (typeof content === "string") {
         const parsed = tryParseJSON(content);
         if (parsed) {
-          const arr = asElementArray(parsed);
-          if (arr) return arr;
+          if (Array.isArray(parsed)) {
+            const arr = asElementArray(parsed);
+            if (arr) return arr;
+          } else if (looksLikeElement(parsed)) {
+            return [parsed];
+          }
         }
       }
     }
@@ -402,6 +420,11 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
   // Direct JSON array at top level.
   const direct = asElementArray(json);
   if (direct) return direct;
+
+  // Direct single element object at top level.
+  if (looksLikeElement(json)) {
+    return [json as Record<string, unknown>];
+  }
 
   return [];
 }
