@@ -456,7 +456,7 @@ describe("AI settings", () => {
     expect(result[0].width).toBe(120);
     expect(result[0].height).toBe(80);
     expect(result[0].strokeColor).toBe("#000000");
-    expect(result[0].backgroundColor).toBe("#ffffff");
+    expect(result[0].backgroundColor).toBe("#e0e0e0");
     expect(result[0].groupIds).toEqual([]);
     expect(result[0].isDeleted).toBe(false);
     expect(result[0].boundElementIds).toBe(null);
@@ -520,5 +520,12 @@ describe("AI settings", () => {
     expect(result[0].endingPoint).toEqual({ x: 90, y: 50 });
     expect(result[0].startBinding).toEqual({ elementId: null, focus: 0.5, gap: 0 });
     expect(result[0].endBinding).toEqual({ elementId: null, focus: 0.5, gap: 0 });
+  });
+
+  it("normalizeAIElements includes elementIdType", () => {
+    const result = normalizeAIElements([
+      { id: "a", type: "rectangle", x: 100, y: 100, width: 100, height: 60 },
+    ]);
+    expect(result[0].elementIdType).toBe("id");
   });
 });

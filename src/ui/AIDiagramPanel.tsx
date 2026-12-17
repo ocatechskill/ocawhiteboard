@@ -80,6 +80,13 @@ export function AIDiagramPanel({
         appState: instance.getAppState(),
       });
 
+      // Center the view on the inserted elements so they are visible.
+      try {
+        instance.scrollToContent?.();
+      } catch {
+        /* scrollToContent may not be available */
+      }
+
       setElementCount(result.elements.length);
       setStatus("done");
     } catch (err) {

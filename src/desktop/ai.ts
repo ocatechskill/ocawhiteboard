@@ -299,7 +299,7 @@ export function normalizeAIElements(elements: Array<Record<string, unknown>>): A
       height: Math.min(height, 300),
       angle: typeof el.angle === "number" ? el.angle : 0,
       strokeColor: typeof el.strokeColor === "string" ? el.strokeColor : "#000000",
-      backgroundColor: typeof el.backgroundColor === "string" ? el.backgroundColor : "#ffffff",
+      backgroundColor: typeof el.backgroundColor === "string" ? el.backgroundColor : "#e0e0e0",
       fillStyle: typeof el.fillStyle === "string" ? el.fillStyle : "hachure",
       strokeWidth: typeof el.strokeWidth === "number" ? el.strokeWidth : 1,
       strokeStyle: typeof el.strokeStyle === "string" ? el.strokeStyle : "solid",
@@ -315,6 +315,7 @@ export function normalizeAIElements(elements: Array<Record<string, unknown>>): A
       updated: NOW,
       link: null,
       locked: false,
+      elementIdType: "id",
     };
 
     // Text-specific fields.
@@ -340,10 +341,10 @@ export function normalizeAIElements(elements: Array<Record<string, unknown>>): A
       normalized.points = Array.isArray(el.points) ? el.points : [{ x: 0, y: 0 }, { x: width, y: height }];
       normalized.lastCommittedPoint = null;
       normalized.startBinding = typeof el.startBinding === "object" && el.startBinding !== null
-        ? { elementId: (el.startingPoint as Record<string, unknown>).elementId ?? null, focus: 0.5, gap: 0 }
+        ? { elementId: (el.startBinding as Record<string, unknown>).elementId ?? null, focus: 0.5, gap: 0 }
         : { elementId: null, focus: 0.5, gap: 0 };
       normalized.endBinding = typeof el.endBinding === "object" && el.endBinding !== null
-        ? { elementId: (el.endingPoint as Record<string, unknown>).elementId ?? null, focus: 0.5, gap: 0 }
+        ? { elementId: (el.endBinding as Record<string, unknown>).elementId ?? null, focus: 0.5, gap: 0 }
         : { elementId: null, focus: 0.5, gap: 0 };
       if (type === "arrow") {
         normalized.text = typeof el.text === "string" ? el.text : "";

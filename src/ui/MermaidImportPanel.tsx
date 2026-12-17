@@ -39,6 +39,14 @@ export function MermaidImportPanel({ api, onClose }: Props) {
         elements: [...current, ...normalized] as any,
         appState: instance.getAppState(),
       });
+
+      // Center the view on the inserted elements so they are visible.
+      try {
+        instance.scrollToContent?.();
+      } catch {
+        /* scrollToContent may not be available */
+      }
+
       onClose();
     } catch {
       /* editor not ready */
