@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { AI_PROVIDERS, getProviderPreset } from "../desktop/ai";
+import { useCallback, useState } from "react";
+import { AI_PROVIDERS, getModelsForProvider, getProviderPreset } from "../desktop/ai";
 import { AUTOSAVE_OPTIONS, type Settings } from "../desktop/settings";
 import type { ThemeChoice } from "../desktop/menu";
 
@@ -18,19 +18,15 @@ const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
 export function SettingsPanel({ settings, onChange, onClose }: Props) {
   const [testStatus, setTestStatus] = useState<"idle" | "testing" | "ok" | "fail">("idle");
   const [testMessage, setTestMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
+  const [customModelVisible, setCustomModelOpen] = useState(false);
+  const [customModelValue, setCustomModelValue] = useState("");
 
   const preset = getProviderPreset(settings.ai.provider);
+
+  const modelDropdownValue =
+    settings.ai.model && getModelsForProvider(settings.ai.provider).includes(settings.ai.model)
+      ? settings.ai.model
+      : settings.ai.model || preset.defaultModel;
 
   const testConnection = useCallback(async () => {
     setTestStatus("testing");
@@ -177,19 +173,54 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
 
         <div className="settings-field">
           <label htmlFor="settings-ai-model">Model</label>
-          <input
-            id="settings-ai-model"
-            className="settings-input"
-            type="text"
-            value={settings.ai.model}
-            placeholder={preset.defaultModel}
-            onChange={(event) =>
-              onChange({
-                ...settings,
-                ai: { ...settings.ai, model: event.target.value },
-              })
-            }
-          />
+          <div className="settings-model-row">
+            <select
+              id="settings-ai-model"
+              className="settings-select"
+              value={modelDropdownValue}
+              onChange={(event) => {
+                const val = event.target.value;
+                if (val === "__custom__") {
+                  setCustomModelOpen(true);
+                } else {
+                  onChange({
+                    ...settings,
+                    ai: { ...settings.ai, model: val },
+                  });
+                }
+              }}
+            >
+              {getModelsForProvider(settings.ai.provider).map((model) => (
+                <option key={model} value={model}>
+                  {model}
+                </option>
+              ))}
+              <option key="__custom__" value="__custom__">
+                Custom…
+              </option>
+            </select>
+            {customModelVisible && (
+              <input
+                className="settings-input"
+                type="text"
+                value={customModelValue}
+                placeholder="Enter model name"
+                onChange={(event) =>
+                  setCustomModelValue(event.target.value)
+                }
+                onBlur={() => {
+                  if (customModelValue.trim()) {
+                    onChange({
+                      ...settings,
+                      ai: { ...settings.ai, model: customModelValue.trim() },
+                    });
+                    setCustomModelOpen(false);
+                  }
+                }}
+                autoFocus
+              />
+            )}
+          </div>
         </div>
 
         <div className="settings-field">

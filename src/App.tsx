@@ -59,6 +59,7 @@ import { BrandWelcome } from "./ui/BrandWelcome";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { normalizeSettings, readSettings, saveSettings, type Settings } from "./desktop/settings";
 import { AIDiagramPanel } from "./ui/AIDiagramPanel";
+import { MermaidImportPanel } from "./ui/MermaidImportPanel";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -118,6 +119,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aiOpen, setAIOpen] = useState(false);
+  const [mermaidOpen, setMermaidOpen] = useState(false);
   const [, setClosedTabs] = useState<Doc[]>([]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const updateAbortRef = useRef<AbortController | null>(null);
@@ -1048,6 +1050,9 @@ Download and install it now, or open the release page?`,
         case "ai-diagram":
           setAIOpen(true);
           break;
+        case "mermaid-import":
+          setMermaidOpen(true);
+          break;
         case "commands":
           setPaletteOpen(true);
           break;
@@ -1460,6 +1465,14 @@ Download and install it now, or open the release page?`,
           <button type="button" onClick={() => void handleExportPng()}>PNG</button>
           <button type="button" onClick={() => void handleExportSvg()}>SVG</button>
           <button type="button" onClick={() => void handleExportPdf()}>PDF</button>
+          <span className="divider" />
+          <span className="toolbar-section-label">Generate</span>
+          <button type="button" onClick={() => setMermaidOpen(true)} title="Mermaid to diagram">
+            Mermaid to ocawhiteboard
+          </button>
+          <button type="button" onClick={() => setAIOpen(true)} title="Text To Diagram">
+            Text To Diagram
+          </button>
         </nav>
       </header>
 
@@ -1545,6 +1558,12 @@ Download and install it now, or open the release page?`,
             setAIOpen(false);
             setSettingsOpen(true);
           }}
+        />
+      ) : null}
+      {mermaidOpen ? (
+        <MermaidImportPanel
+          api={api}
+          onClose={() => setMermaidOpen(false)}
         />
       ) : null}
       {message ? <div className="toast">{message}</div> : null}

@@ -113,6 +113,23 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
   },
 ];
 
+/** Known working models per provider, shown in the model dropdown. */
+export const MODEL_PRESETS: Record<AIProviderId, string[]> = {
+  openai: ["gpt-4o-mini", "gpt-4o", "gpt-3.5-turbo"],
+  anthropic: ["claude-3-5-sonnet-20241022", "claude-3-haiku-20240307"],
+  google: ["gemini-1.5-flash", "gemini-1.5-pro"],
+  groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
+  deepseek: ["deepseek-chat", "deepseek-coder"],
+  ollama: ["llama3.2", "llama3.1"],
+  lmstudio: ["local-model"],
+  together: ["meta-llama/Llama-3.3-70B-Instruct-Turbo", "meta-llama/Llama-3.1-70B-Instruct-Turbo"],
+  custom: [],
+};
+
+export function getModelsForProvider(provider: AIProviderId): string[] {
+  return MODEL_PRESETS[provider] ?? [];
+}
+
 export function getProviderPreset(id: string): AIProviderPreset {
   return AI_PROVIDERS.find((p) => p.id === id) ?? AI_PROVIDERS[AI_PROVIDERS.length - 1];
 }

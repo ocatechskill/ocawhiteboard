@@ -16,6 +16,7 @@ export type MenuAction =
   | "shortcuts"
   | "shortcut-editor"
   | "ai-diagram"
+  | "mermaid-import"
   | "about"
   | "check-updates"
   | "feedback"
