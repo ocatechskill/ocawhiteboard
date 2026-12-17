@@ -144,7 +144,7 @@ export default function App() {
   }, [activeId]);
 
   useEffect(() => {
-    saveSettings({ theme, autosaveMs: readSettings().autosaveMs, shortcuts, ai });
+    saveSettings({ theme, autosaveMs: readSettings().autosaveMs, shortcuts, ai, settingsVersion: readSettings().settingsVersion });
     localStorage.setItem("ocawhiteboard.theme", theme);
   }, [theme, shortcuts, ai]);
 
@@ -1514,7 +1514,7 @@ Download and install it now, or open the release page?`,
       {dialog ? <Dialog request={dialog} onClose={closeDialog} /> : null}
       {settingsOpen ? (
         <SettingsPanel
-          settings={{ theme, autosaveMs, shortcuts, ai }}
+          settings={{ theme, autosaveMs, shortcuts, ai, settingsVersion: readSettings().settingsVersion }}
           onChange={applySettings}
           onClose={() => setSettingsOpen(false)}
         />

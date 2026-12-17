@@ -5,11 +5,15 @@ import { DEFAULT_AI_SETTINGS, AI_PROVIDERS, type AIProviderId, type AISettings }
 const THEME_KEY = "ocawhiteboard.theme";
 const SETTINGS_KEY = "ocawhiteboard.settings";
 
+/** Settings schema version. Bump when the shape changes to trigger migration. */
+const SETTINGS_VERSION = 1;
+
 export type Settings = {
   theme: ThemeChoice;
   autosaveMs: number;
   shortcuts: Record<string, string>;
   ai: AISettings;
+  settingsVersion: number;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -17,6 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autosaveMs: 5000,
   shortcuts: { ...DEFAULT_SHORTCUTS },
   ai: { ...DEFAULT_AI_SETTINGS },
+  settingsVersion: SETTINGS_VERSION,
 };
 
 /** Autosave choices shown in the settings panel. 0 means off. */
@@ -32,7 +37,11 @@ function isThemeChoice(value: unknown): value is ThemeChoice {
   return value === "system" || value === "light" || value === "dark";
 }
 
-/** Turn any value into valid settings. Bad fields become the defaults. */
+/** Turn any value into valid settings. Bad fields become the defaults.
+ *
+ * Unknown fields are preserved so settings survive version changes.
+ * Missing fields fall back to defaults.
+ */
 export function normalizeSettings(value: unknown): Settings {
   if (!value || typeof value !== "object") {
     return { ...DEFAULT_SETTINGS };
@@ -72,7 +81,13 @@ export function normalizeSettings(value: unknown): Settings {
     if (typeof recordAI.model === "string") ai.model = recordAI.model;
   }
 
-  return { theme, autosaveMs, shortcuts, ai };
+  const rawVersion = record.settingsVersion;
+  const settingsVersion =
+    typeof rawVersion === "number" && Number.isFinite(rawVersion) && rawVersion > 0
+      ? rawVersion
+      : SETTINGS_VERSION;
+
+  return { theme, autosaveMs, shortcuts, ai, settingsVersion };
 }
 
 /** Read settings from local storage. The old theme key still wins for the theme. */

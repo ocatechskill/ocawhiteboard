@@ -286,6 +286,7 @@ describe("settings", () => {
       autosaveMs: 15000,
       shortcuts: DEFAULT_SETTINGS.shortcuts,
       ai: DEFAULT_AI_SETTINGS,
+      settingsVersion: DEFAULT_SETTINGS.settingsVersion,
     });
     expect(normalizeSettings({ theme: "light", autosaveMs: 5999.9 }).autosaveMs).toBe(5999);
     expect(normalizeSettings({ theme: "dark", autosaveMs: 0 }).autosaveMs).toBe(0);
@@ -297,6 +298,7 @@ describe("settings", () => {
       autosaveMs: 30000,
       shortcuts: DEFAULT_SETTINGS.shortcuts,
       ai: DEFAULT_AI_SETTINGS,
+      settingsVersion: DEFAULT_SETTINGS.settingsVersion,
     });
     expect(normalizeSettings({ theme: "dark", autosaveMs: -5 }).autosaveMs).toBe(5000);
     expect(normalizeSettings({ theme: "dark", autosaveMs: Number.NaN }).autosaveMs).toBe(5000);

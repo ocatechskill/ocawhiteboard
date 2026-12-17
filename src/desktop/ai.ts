@@ -308,20 +308,47 @@ export async function generateDiagram(
   return { elements };
 }
 
-/** Extract Excalidraw element array from provider-specific response shapes. */
+/** Try to extract a JSON array of Excalidraw elements from provider response. */
 function extractElements(json: unknown, provider: AIProviderId): Array<Record<string, unknown>> {
-  const asArray = (value: unknown): Array<Record<string, unknown>> | null => {
-    if (!Array.isArray(value)) return null;
-    if (
-      value.every(
-        (item) =>
-          item !== null &&
-          typeof item === "object" &&
-          "type" in (item as Record<string, unknown>) &&
-          "id" in (item as Record<string, unknown>),
-      )
-    ) {
-      return value as Array<Record<string, unknown>>;
+  /** Check if a value looks like an array of Excalidraw elements. */
+  const asElementArray = (value: unknown): Array<Record<string, unknown>> | null => {
+    if (!Array.isArray(value) || value.length === 0) return null;
+    const valid = value.filter(
+      (item) =>
+        item !== null &&
+        typeof item === "object" &&
+        "type" in (item as Record<string, unknown>) &&
+        "id" in (item as Record<string, unknown>),
+    );
+    return valid.length > 0 ? (valid as Array<Record<string, unknown>>) : null;
+  };
+
+  /** Try to parse a string as JSON, stripping markdown fences and extra text. */
+  const tryParseJSON = (text: string): unknown => {
+    let cleaned = text.trim();
+
+    // Strip ```json ... ``` fences.
+    cleaned = cleaned.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+    // Strip plain ``` ... ``` fences.
+    cleaned = cleaned.replace(/^```\s*/i, "").replace(/```\s*$/i, "").trim();
+
+    // Direct parse attempt.
+    try {
+      return JSON.parse(cleaned);
+    } catch {
+      /* fall through to array extraction */
+    }
+
+    // Try to extract a JSON array from within the text (find first [ ... last ]).
+    const first = cleaned.indexOf("[");
+    const last = cleaned.lastIndexOf("]");
+    if (first !== -1 && last !== -1 && last > first) {
+      const slice = cleaned.slice(first, last + 1);
+      try {
+        return JSON.parse(slice);
+      } catch {
+        return null;
+      }
     }
     return null;
   };
@@ -332,7 +359,10 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     const content = anthropicJson.content?.[0]?.text;
     if (typeof content === "string") {
       const parsed = tryParseJSON(content);
-      if (parsed) return asArray(parsed) ?? [];
+      if (parsed) {
+        const arr = asElementArray(parsed);
+        if (arr) return arr;
+      }
     }
     return [];
   }
@@ -345,7 +375,10 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
     const text = googleJson.candidates?.[0]?.content?.parts?.[0]?.text;
     if (typeof text === "string") {
       const parsed = tryParseJSON(text);
-      if (parsed) return asArray(parsed) ?? [];
+      if (parsed) {
+        const arr = asElementArray(parsed);
+        if (arr) return arr;
+      }
     }
     return [];
   }
@@ -359,7 +392,7 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
       if (typeof content === "string") {
         const parsed = tryParseJSON(content);
         if (parsed) {
-          const arr = asArray(parsed);
+          const arr = asElementArray(parsed);
           if (arr) return arr;
         }
       }
@@ -367,20 +400,8 @@ function extractElements(json: unknown, provider: AIProviderId): Array<Record<st
   }
 
   // Direct JSON array at top level.
-  const direct = asArray(json);
+  const direct = asElementArray(json);
   if (direct) return direct;
 
   return [];
-}
-
-/** Try to parse a string as JSON, stripping markdown fences if present. */
-function tryParseJSON(text: string): unknown {
-  let cleaned = text.trim();
-  // Strip ```json ... ``` fences.
-  cleaned = cleaned.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    return null;
-  }
 }
