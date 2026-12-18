@@ -42,28 +42,24 @@ export function AIDiagramChatPanel({
   initialTab = "ai",
   inline,
 }: Props) {
-  const [tab, setTab]  = useState<Tab>(initialTab); 
+  const [tab, setTab] = useState<Tab>(initialTab);
 
-  // ---- Shared live Mermaid code preview state (used by both tabs) ----
+  // ---- Shared live Mermaid code preview state (used by Mermaid tab) ----
   const [code, setCode] = useState("");
   const [preview, setPreview] = useState<PreviewState>({ svg: null, error: null });
   const previewTimeoutRef = useRef<number | null>(null);
 
-  // Debounced preview render
+  // Debounced preview render for the Mermaid tab
   useEffect(() => {
     if (previewTimeoutRef.current != null) {
       clearTimeout(previewTimeoutRef.current);
       previewTimeoutRef.current = null;
     }
+    if (!code.trim()) {
+      setPreview({ svg: null, error: null });
+      return;
+    }
     previewTimeoutRef.current = window.setTimeout(() => {
-      let cancelled = false;
-      if (!code.trim()) {
-        if (previewTimeoutRef.current == null) return;
-        if (previewRef.current) previewRef.current.innerHTML = "";
-        setPreview({ svg: null, error: null });
-        previewTimeoutRef.current = null;
-        return;
-      }
       mermaid.initialize({
         startOnLoad: false,
         theme: "default",
@@ -75,30 +71,12 @@ export function AIDiagramChatPanel({
       mermaid
         .render(renderId, code)
         .then(({ svg }) => {
-          if (cancelled) return;
-          if (previewRef.current) {
-            previewRef.current.innerHTML = svg;
-            const svgEl = previewRef.current.querySelector("svg");
-            if (svgEl) {
-              svgEl.style.width = "100%";
-              svgEl.style.height = "100%";
-              svgEl.style.maxWidth = "none";
-            }
-          }
           setPreview({ svg, error: null });
         })
         .catch((err) => {
-          if (cancelled) return;
           console.error("Mermaid render error:", err);
           setPreview({ svg: null, error: "Unable to render diagram." });
-          if (previewRef.current) {
-            previewRef.current.innerHTML = `<div style="padding:20px;color:#dc2626;">Unable to render diagram.</div>`;
-          }
         });
-      // cleanup
-      return () => {
-        cancelled = true;
-      };
     }, 300);
 
     return () => {
@@ -110,12 +88,12 @@ export function AIDiagramChatPanel({
   }, [code]);
 
   // ---- AI chat state (only used when tab === "ai") ----
-  const [messages, setMessages]  = useState<ChatMessage[]>([]);
-  const [input, setInput]  = useState("");
-  const [status, setStatus]  = useState<"idle" | "generating" | "error">("idle");
-  const [error, setError]  = useState<string | null>(null);
-  const [inserted, setInserted]  = useState(false);
-  const [requestsLeft, setRequestsLeft]  = useState(6);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [status, setStatus] = useState<"idle" | "generating" | "error">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [inserted, setInserted] = useState(false);
+  const [requestsLeft, setRequestsLeft] = useState(6);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -123,18 +101,17 @@ export function AIDiagramChatPanel({
   // Render Mermaid preview as SVG from AI assistant messages (AI tab only)
   useEffect(() => {
     if (tab !== "ai") {
-      setCode("");
-      if (previewTimeoutRef.current != null) {
-        clearTimeout(previewTimeoutRef.current);
-        previewTimeoutRef.current = null;
-      }
+      if (previewRef.current) previewRef.current.innerHTML = "";
       return;
     }
-    const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant" && m.mermaidCode);
+    const lastAssistantMsg = [...messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && m.mermaidCode);
     if (!lastAssistantMsg?.mermaidCode) {
       if (previewRef.current) previewRef.current.innerHTML = "";
       return;
     }
+    let cancelled = false;
     const renderId = `ocawbMermaid${Date.now()}`;
     mermaid.initialize({
       startOnLoad: false,
@@ -144,25 +121,24 @@ export function AIDiagramChatPanel({
     mermaid
       .render(renderId, lastAssistantMsg.mermaidCode)
       .then(({ svg }) => {
-        if (previewRef.current) {
-          previewRef.current.innerHTML = svg;
-          const svgEl = previewRef.current.querySelector("svg");
-          if (svgEl) {
-            svgEl.style.width = "100%";
-            svgEl.style.height = "100%";
-            svgEl.style.maxWidth = "none";
-          }
+        if (cancelled || !previewRef.current) return;
+        previewRef.current.innerHTML = svg;
+        const svgEl = previewRef.current.querySelector("svg");
+        if (svgEl) {
+          svgEl.style.width = "100%";
+          svgEl.style.height = "100%";
+          svgEl.style.maxWidth = "none";
         }
       })
       .catch(() => {
-        if (previewRef.current) {
-          previewRef.current.innerHTML = `<div style="padding:20px;color:#dc2626;">Unable to render diagram.</div>`;
+        if (!cancelled && previewRef.current) {
+          previewRef.current.innerHTML = `<div style="padding:20px;color:#dc2626;">Unable to render diagram preview.</div>`;
         }
       });
     return () => {
-      // cleanup
+      cancelled = true;
     };
-  }, [messages, tab, previewRef]);
+  }, [messages, tab]);
 
   const scrollToBottom = () => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -172,7 +148,9 @@ export function AIDiagramChatPanel({
     if (tab === "ai") scrollToBottom();
   }, [messages, tab]);
 
-  const isConfigured = settings.enabled && Boolean(settings.apiKey?.trim() || !getProviderPreset(settings.provider).requiresKey);
+  const isConfigured =
+    settings.enabled &&
+    Boolean(settings.apiKey?.trim() || !getProviderPreset(settings.provider).requiresKey);
 
   const handleGenerate = async (prompt: string) => {
     if (!prompt.trim()) return;
@@ -199,7 +177,7 @@ export function AIDiagramChatPanel({
 
       setMessages((prev) => [...prev, assistantMsg]);
       setStatus("idle");
-      setRequestsLeft((prev: number) => Math.max(0, prev - 1));
+      setRequestsLeft((prev) => Math.max(0, prev - 1));
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setStatus("error");
@@ -213,60 +191,35 @@ export function AIDiagramChatPanel({
     void handleGenerate(input);
   };
 
-  const handleInsert = async () => {
-    if (tab === "mermaid") {
-      if (!code.trim()) return;
-      try {
-        const { mermaidToExcalidraw } = await import("../desktop/mermaid");
-        const r = await mermaidToExcalidraw(code);
-        const instance = api();
-        const current = instance.getSceneElements();
-        instance.updateScene({
-          elements: [...current, ...r.elements] as any,
-          appState: instance.getAppState(),
-        });
-        try {
-          instance.scrollToContent?.(r.elements as any, { fitToContent: true, animate: true });
-        } catch {
-          try {
-            instance.scrollToContent?.();
-          } catch {
-            /* ignore */
-          }
-        }
-        setInserted(true);
-        setTimeout(() => onClose(), 300);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Conversion failed.");
-      }
-    } else {
-      const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant" && m.diagramElements);
-      if (!lastAssistantMsg?.diagramElements) return;
+  const handleInsert = () => {
+    const lastAssistantMsg = [...messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && m.diagramElements);
+    if (!lastAssistantMsg?.diagramElements) return;
 
+    try {
+      const instance = api();
+      const current = instance.getSceneElements();
+      instance.updateScene({
+        elements: [...current, ...lastAssistantMsg.diagramElements] as any,
+        appState: instance.getAppState(),
+      });
       try {
-        const instance = api();
-        const current = instance.getSceneElements();
-        instance.updateScene({
-          elements: [...current, ...lastAssistantMsg.diagramElements] as any,
-          appState: instance.getAppState(),
+        instance.scrollToContent?.(lastAssistantMsg.diagramElements as any, {
+          fitToContent: true,
+          animate: true,
         });
-        try {
-          instance.scrollToContent?.(lastAssistantMsg.diagramElements as any, {
-            fitToContent: true,
-            animate: true,
-          });
-        } catch {
-          try {
-            instance.scrollToContent?.();
-          } catch {
-            /* ignore */
-          }
-        }
-        setInserted(true);
-        setTimeout(() => onClose(), 300);
       } catch {
-        /* editor not ready */
+        try {
+          instance.scrollToContent?.();
+        } catch {
+          /* ignore */
+        }
       }
+      setInserted(true);
+      setTimeout(() => onClose(), 300);
+    } catch {
+      /* editor not ready */
     }
   };
 
@@ -277,60 +230,87 @@ export function AIDiagramChatPanel({
     setError(null);
     setInserted(false);
     setRequestsLeft(6);
-    setCode("");
-    if (previewTimeoutRef.current != null) {
-      clearTimeout(previewTimeoutRef.current);
-      previewTimeoutRef.current = null;
-    }
     if (previewRef.current) previewRef.current.innerHTML = "";
   };
 
   const canGenerate = isConfigured && status !== "generating" && requestsLeft > 0;
 
   const lastAssistantHasDiagram = messages.some(
-    (m: ChatMessage) => m.role === "assistant" && m.diagramElements,
+    (m) => m.role === "assistant" && m.diagramElements,
   );
 
   const headerTitle = tab === "ai" ? "Text To Diagram" : "Mermaid to ocawhiteboard";
 
-  // ---- Render inline (for tabbed dialog without backdrop) ----
-  const renderInline = () => {
-    if (tab === "ai") {
-      return (
-        <div>
-          <p>Chat area (inline mode). Start a new chat or toggle to Mermaid tab.</p>
+  const content = (
+    <section
+      className={`dialog ai-chat-panel ${inline ? "inline" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={headerTitle}
+      onMouseDown={(event) => event.stopPropagation()}
+    >
+      <div className="ai-chat-header">
+        <div className="ai-chat-tabs">
+          <button
+            type="button"
+            className={`ai-chat-tab ${tab === "ai" ? "active" : ""}`}
+            onClick={() => setTab("ai")}
+          >
+            Text to diagram <span className="ai-chat-tab-badge">AI Beta</span>
+          </button>
+          <button
+            type="button"
+            className={`ai-chat-tab ${tab === "mermaid" ? "active" : ""}`}
+            onClick={() => setTab("mermaid")}
+          >
+            Mermaid
+          </button>
         </div>
-      );
-    }
-    // Mermaid tab inline: code editor + live preview
-    return (
-      <div>
-        <p>Paste Mermaid code to convert:</p>
-        <textarea
-          placeholder="flowchart TD\n    A[Start] --> B{Decision}"
-          rows={5}
-          onChange={(e) => setCode(e.target.value)}
-        />
-        <button onClick={handleInsert}>Convert & Insert</button>
-        <div>{preview.svg ? <div dangerouslySetInnerHTML={{ __html: preview.svg }} /> : null}</div>
+        <div className="ai-chat-header-actions">
+          {tab === "ai" && (
+            <>
+              <button type="button" className="ai-chat-new-chat" onClick={handleNewChat}>
+                New Chat
+              </button>
+              <button
+                type="button"
+                className="ai-chat-refresh"
+                title="Configure AI"
+                onClick={onConfigure}
+              >
+                ⚙
+              </button>
+            </>
+          )}
+          {tab === "mermaid" && (
+            <button
+              type="button"
+              className="ai-chat-refresh"
+              title="Configure AI"
+              onClick={onConfigure}
+            >
+              ⚙
+            </button>
+          )}
+        </div>
       </div>
-    );
-  };
 
-  // ---- Render the full dialog (with backdrop) ----
-  const renderFull = () => {
-    if (tab === "ai") {
-      return (
+      {tab === "ai" ? (
         <div className="ai-chat-body">
           <div className="ai-chat-left">
             <div className="ai-chat-messages" ref={scrollRef}>
-              {messages.map((msg: ChatMessage) => (
-                <div key={msg.id} className="ai-chat-message ai-chat-{msg.role}">
+              {messages.map((msg) => (
+                <div key={msg.id} className={`ai-chat-message ai-chat-${msg.role}`}>
                   <div className="ai-chat-message-header">
                     <span className="ai-chat-message-role">
                       {msg.role === "user" ? "You" : "AI Assistant"}
                     </span>
-                    <span className="ai-chat-message-time">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                    <span className="ai-chat-message-time">
+                      {new Date().toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
                   </div>
                   <div className="ai-chat-message-content">
                     {msg.role === "user" ? (
@@ -355,7 +335,12 @@ export function AIDiagramChatPanel({
                 <div className="ai-chat-message ai-chat-assistant ai-chat-generating">
                   <div className="ai-chat-message-header">
                     <span className="ai-chat-message-role">AI Assistant</span>
-                    <span className="ai-chat-message-time">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                    <span className="ai-chat-message-time">
+                      {new Date().toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
                   </div>
                   <div className="ai-chat-message-content">
                     <div className="ai-chat-generating">
@@ -371,6 +356,48 @@ export function AIDiagramChatPanel({
                 </div>
               )}
             </div>
+
+            {!isConfigured ? (
+              <div className="ai-chat-unconfigured">
+                <p>AI is not configured yet.</p>
+                <button type="button" className="ai-chat-btn-primary" onClick={onConfigure}>
+                  Open AI settings
+                </button>
+              </div>
+            ) : (
+              <form className="ai-chat-input-form" onSubmit={handleInputSubmit}>
+                <div className="ai-chat-input-wrapper">
+                  <textarea
+                    id="ai-chat-input"
+                    className="ai-chat-input"
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    placeholder="Continue refining your diagram..."
+                    rows={1}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        handleInputSubmit(event);
+                      }
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="ai-chat-submit"
+                    disabled={!input.trim() || status === "generating" || !canGenerate}
+                    title={requestsLeft <= 0 ? "No requests left today" : undefined}
+                  >
+                    →
+                  </button>
+                </div>
+                <div className="ai-chat-input-footer">
+                  <span className="ai-chat-requests-left">
+                    {requestsLeft} requests left today
+                  </span>
+                  <span className="ai-chat-view-mermaid">View as Mermaid →</span>
+                </div>
+              </form>
+            )}
           </div>
 
           <div className="ai-chat-right">
@@ -384,64 +411,44 @@ export function AIDiagramChatPanel({
             </div>
           </div>
         </div>
-      );
-    }
+      ) : (
+        <div className="ai-chat-body">
+          <MermaidImportPanel
+            api={api}
+            onClose={onClose}
+            inline
+            code={code}
+            onCodeChange={setCode}
+            preview={preview}
+          />
+        </div>
+      )}
 
-    // Mermaid tab: code editor + live preview area
-    return (
-      <div className="ai-chat-body">
-        <MermaidImportPanel
-          api={api}
-          onClose={onClose}
-          inline
-          code={code}
-          onCodeChange={setCode}
-          preview={preview}
-        />
+      <div className="ai-chat-footer">
+        {tab === "ai" && (
+          <>
+            {inserted ? (
+              <span className="ai-chat-inserted">Inserted into canvas</span>
+            ) : lastAssistantHasDiagram ? (
+              <button type="button" className="ai-chat-insert-btn" onClick={handleInsert}>
+                Insert →
+              </button>
+            ) : null}
+          </>
+        )}
       </div>
-    );
-  };
+    </section>
+  );
 
-  // ---- Unified content based on inline flag ----
-  if (inline) {
-    return renderInline();
-  }
+  if (inline) return content;
 
-  const fullContent = renderFull();
-
-  // ---- JSX return ----
-  if (inline) {
-    // When inline, just return the inner section; the caller handles backdrop.
-    // We render a minimal mermaid-panel style section.
-    return (
-      <section
-        className="dialog mermaid-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label={headerTitle}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        {fullContent}
-      </section>
-    );
-  }
-
-  // Full dialog with backdrop
   return (
     <div
       className="dialog-backdrop ai-chat-backdrop"
       role="presentation"
       onMouseDown={onClose}
     >
-      <section
-        className="dialog ai-chat-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label={headerTitle}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        {fullContent}
-      </section>
+      {content}
     </div>
   );
 }
