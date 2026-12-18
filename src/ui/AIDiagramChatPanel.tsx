@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import mermaid from "mermaid";
 import { generateDiagram } from "../desktop/ai";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { AISettings } from "../desktop/ai";
@@ -40,15 +41,17 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
     }
     if (!previewRef.current) return;
 
-    // Mermaid is available as a global from the bundler; render SVG into preview
-    (window as unknown as { mermaid?: { render: (id: string, text: string) => Promise<{ svg: string }> } })
-      .mermaid?.render(
-        `mermaid-${Date.now()}`,
-        lastAssistantMsg.mermaidCode,
-      )
+    // Render the raw Mermaid response to SVG in the preview pane.
+    const renderId = `mermaid-${Date.now()}`;
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: "default",
+      securityLevel: "loose",
+    });
+    mermaid
+      .render(renderId, lastAssistantMsg.mermaidCode)
       .then(({ svg }) => {
         if (previewRef.current) previewRef.current.innerHTML = svg;
-        // Make SVG responsive
         const svgEl = previewRef.current?.querySelector("svg");
         if (svgEl) {
           svgEl.style.width = "100%";
