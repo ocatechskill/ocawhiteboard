@@ -67,7 +67,7 @@ export function MermaidImportPanel({ api, onClose, inline }: Props) {
       aria-label="Mermaid to ocawhiteboard"
       onMouseDown={(event) => event.stopPropagation()}
     >
-      <h2>Mermaid to ocawhiteboard</h2>
+      {!inline && <h2>Mermaid to ocawhiteboard</h2>}
       <p className="mermaid-hint">
         Paste Mermaid diagram code (flowchart, sequence diagram, etc.) to
         convert it into editable shapes.

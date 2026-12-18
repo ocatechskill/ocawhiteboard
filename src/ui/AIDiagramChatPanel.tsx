@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import mermaid from "mermaid";
 import { generateDiagram } from "../desktop/ai";
+import { MermaidImportPanel } from "./MermaidImportPanel";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { AISettings } from "../desktop/ai";
+
+type Tab = "ai" | "mermaid";
 
 type ChatMessage = {
   id: string;
@@ -17,13 +20,23 @@ type Props = {
   api: () => ExcalidrawImperativeAPI;
   onClose: () => void;
   onConfigure: () => void;
+  /** Which tab to show when the panel opens. Defaults to "ai". */
+  initialTab?: Tab;
   /** When true, renders only the inner section (no backdrop) for use inside a tabbed dialog. */
   inline?: boolean;
 };
 
-/** AI diagram chat interface: chat on left, diagram preview on right.
- * Users refine diagrams through conversation, then insert into canvas. */
-export function AIDiagramChatPanel({ settings, api, onClose, onConfigure, inline }: Props) {
+/** Unified diagram window: Text To Diagram (AI chat) and Mermaid to ocawhiteboard
+ * share the same window. Users toggle between the two tabs without closing. */
+export function AIDiagramChatPanel({
+  settings,
+  api,
+  onClose,
+  onConfigure,
+  initialTab = "ai",
+  inline,
+}: Props) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [status, setStatus] = useState<"idle" | "generating" | "error">("idle");
@@ -34,9 +47,13 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure, inline
   const abortRef = useRef<AbortController | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
 
-  // Render Mermaid preview as SVG
+  // Render Mermaid preview as SVG (AI tab only)
   useEffect(() => {
     let cancelled = false;
+    if (tab !== "ai") {
+      if (previewRef.current) previewRef.current.innerHTML = "";
+      return;
+    }
     const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant" && m.mermaidCode);
     if (!lastAssistantMsg?.mermaidCode) {
       if (previewRef.current) previewRef.current.innerHTML = "";
@@ -72,15 +89,15 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure, inline
     return () => {
       cancelled = true;
     };
-  }, [messages]);
+  }, [messages, tab]);
 
   const scrollToBottom = () => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   };
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    if (tab === "ai") scrollToBottom();
+  }, [messages, tab]);
 
   const isConfigured = settings.enabled && Boolean(settings.apiKey?.trim() || !getProviderPreset(settings.provider).requiresKey);
 
@@ -166,149 +183,185 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure, inline
 
   const canGenerate = isConfigured && status !== "generating" && requestsLeft > 0;
 
+  const lastAssistantHasDiagram = messages.some((m) => m.role === "assistant" && m.diagramElements);
+
+  const headerTitle = tab === "ai" ? "Text To Diagram" : "Mermaid to ocawhiteboard";
+
   const content = (
     <section
       className={`dialog ai-chat-panel ${inline ? "inline" : ""}`}
       role="dialog"
       aria-modal="true"
-      aria-label="Text to diagram"
+      aria-label={headerTitle}
       onMouseDown={(event) => event.stopPropagation()}
     >
       <div className="ai-chat-header">
         <div className="ai-chat-tabs">
-          <button type="button" className="ai-chat-tab active">
+          <button
+            type="button"
+            className={`ai-chat-tab ${tab === "ai" ? "active" : ""}`}
+            onClick={() => setTab("ai")}
+          >
             Text to diagram <span className="ai-chat-tab-badge">AI Beta</span>
           </button>
-          <button type="button" className="ai-chat-tab">
+          <button
+            type="button"
+            className={`ai-chat-tab ${tab === "mermaid" ? "active" : ""}`}
+            onClick={() => setTab("mermaid")}
+          >
             Mermaid
           </button>
         </div>
         <div className="ai-chat-header-actions">
-          <button type="button" className="ai-chat-new-chat" onClick={handleNewChat}>
-            New Chat
-          </button>
-          <button type="button" className="ai-chat-refresh" title="Refresh">
-            ↻
-          </button>
-        </div>
-      </div>
-
-      <div className="ai-chat-body">
-        {/* Left column: Chat */}
-        <div className="ai-chat-left">
-          <div className="ai-chat-messages" ref={scrollRef}>
-            {messages.map((msg) => (
-              <div key={msg.id} className={`ai-chat-message ai-chat-${msg.role}`}>
-                <div className="ai-chat-message-header">
-                  <span className="ai-chat-message-role">
-                    {msg.role === "user" ? "You" : "AI Assistant"}
-                  </span>
-                  <span className="ai-chat-message-time">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                </div>
-                <div className="ai-chat-message-content">
-                  {msg.role === "user" ? (
-                    <p>{msg.content}</p>
-                  ) : (
-                    <>
-                      <p>{msg.content}</p>
-                      {msg.mermaidCode && (
-                        <div className="ai-chat-mermaid-block">
-                          <pre>{msg.mermaidCode}</pre>
-                          <button type="button" className="ai-chat-code-actions" title="Copy">
-                            <span>⋮</span>
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
-            {status === "generating" && (
-              <div className="ai-chat-message ai-chat-assistant ai-chat-generating">
-                <div className="ai-chat-message-header">
-                  <span className="ai-chat-message-role">AI Assistant</span>
-                  <span className="ai-chat-message-time">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                </div>
-                <div className="ai-chat-message-content">
-                  <div className="ai-chat-generating">
-                    <span>Generating diagram</span>
-                    <span className="ai-chat-dots">...</span>
-                  </div>
-                </div>
-              </div>
-            )}
-            {error && (
-              <div className="ai-chat-message ai-chat-error">
-                <div className="ai-chat-message-content">{error}</div>
-              </div>
-            )}
-          </div>
-
-          {!isConfigured ? (
-            <div className="ai-chat-unconfigured">
-              <p>AI is not configured yet.</p>
-              <button type="button" className="ai-chat-btn-primary" onClick={onConfigure}>
-                Open AI settings
+          {tab === "ai" && (
+            <>
+              <button type="button" className="ai-chat-new-chat" onClick={handleNewChat}>
+                New Chat
               </button>
-            </div>
-          ) : (
-            <form className="ai-chat-input-form" onSubmit={handleInputSubmit}>
-              <div className="ai-chat-input-wrapper">
-                <textarea
-                  id="ai-chat-input"
-                  className="ai-chat-input"
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  placeholder="Continue refining your diagram..."
-                  rows={1}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      handleInputSubmit(event);
-                    }
-                  }}
-                />
-                <button
-                  type="submit"
-                  className="ai-chat-submit"
-                  disabled={!input.trim() || status === "generating" || !canGenerate}
-                  title={requestsLeft <= 0 ? "No requests left today" : undefined}
-                >
-                  →
-                </button>
-              </div>
-              <div className="ai-chat-input-footer">
-                <span className="ai-chat-requests-left">{requestsLeft} requests left today</span>
-                <span className="ai-chat-view-mermaid">
-                  View as Mermaid →
-                </span>
-              </div>
-            </form>
+              <button
+                type="button"
+                className="ai-chat-refresh"
+                title="Configure AI"
+                onClick={onConfigure}
+              >
+                ⚙
+              </button>
+            </>
+          )}
+          {tab === "mermaid" && (
+            <button type="button" className="ai-chat-refresh" title="Configure AI" onClick={onConfigure}>
+              ⚙
+            </button>
           )}
         </div>
-
-        {/* Right column: Diagram preview */}
-        <div className="ai-chat-right">
-          <div className="ai-chat-preview">
-            <div ref={previewRef} className="ai-chat-preview-svg" />
-            {!messages.some((m) => m.role === "assistant" && m.mermaidCode) && (
-              <div className="ai-chat-preview-empty">
-                <p>Your diagram will appear here.</p>
-              </div>
-            )}
-          </div>
-        </div>
       </div>
 
+      {tab === "ai" ? (
+        <div className="ai-chat-body">
+          {/* Left column: Chat */}
+          <div className="ai-chat-left">
+            <div className="ai-chat-messages" ref={scrollRef}>
+              {messages.map((msg) => (
+                <div key={msg.id} className={`ai-chat-message ai-chat-${msg.role}`}>
+                  <div className="ai-chat-message-header">
+                    <span className="ai-chat-message-role">
+                      {msg.role === "user" ? "You" : "AI Assistant"}
+                    </span>
+                    <span className="ai-chat-message-time">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                  </div>
+                  <div className="ai-chat-message-content">
+                    {msg.role === "user" ? (
+                      <p>{msg.content}</p>
+                    ) : (
+                      <>
+                        <p>{msg.content}</p>
+                        {msg.mermaidCode && (
+                          <div className="ai-chat-mermaid-block">
+                            <pre>{msg.mermaidCode}</pre>
+                            <button type="button" className="ai-chat-code-actions" title="Copy">
+                              <span>⋮</span>
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {status === "generating" && (
+                <div className="ai-chat-message ai-chat-assistant ai-chat-generating">
+                  <div className="ai-chat-message-header">
+                    <span className="ai-chat-message-role">AI Assistant</span>
+                    <span className="ai-chat-message-time">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                  </div>
+                  <div className="ai-chat-message-content">
+                    <div className="ai-chat-generating">
+                      <span>Generating diagram</span>
+                      <span className="ai-chat-dots">...</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {error && (
+                <div className="ai-chat-message ai-chat-error">
+                  <div className="ai-chat-message-content">{error}</div>
+                </div>
+              )}
+            </div>
+
+            {!isConfigured ? (
+              <div className="ai-chat-unconfigured">
+                <p>AI is not configured yet.</p>
+                <button type="button" className="ai-chat-btn-primary" onClick={onConfigure}>
+                  Open AI settings
+                </button>
+              </div>
+            ) : (
+              <form className="ai-chat-input-form" onSubmit={handleInputSubmit}>
+                <div className="ai-chat-input-wrapper">
+                  <textarea
+                    id="ai-chat-input"
+                    className="ai-chat-input"
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    placeholder="Continue refining your diagram..."
+                    rows={1}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        handleInputSubmit(event);
+                      }
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="ai-chat-submit"
+                    disabled={!input.trim() || status === "generating" || !canGenerate}
+                    title={requestsLeft <= 0 ? "No requests left today" : undefined}
+                  >
+                    →
+                  </button>
+                </div>
+                <div className="ai-chat-input-footer">
+                  <span className="ai-chat-requests-left">{requestsLeft} requests left today</span>
+                  <span className="ai-chat-view-mermaid">
+                    View as Mermaid →
+                  </span>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Right column: Diagram preview */}
+          <div className="ai-chat-right">
+            <div className="ai-chat-preview">
+              <div ref={previewRef} className="ai-chat-preview-svg" />
+              {!messages.some((m) => m.role === "assistant" && m.mermaidCode) && (
+                <div className="ai-chat-preview-empty">
+                  <p>Your diagram will appear here.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="ai-chat-body">
+          <MermaidImportPanel api={api} onClose={onClose} inline />
+        </div>
+      )}
+
       <div className="ai-chat-footer">
-        {inserted ? (
-          <span className="ai-chat-inserted">Inserted into canvas</span>
-        ) : lastAssistantHasDiagram() ? (
-          <button type="button" className="ai-chat-insert-btn" onClick={handleInsert}>
-            Insert →
-          </button>
-        ) : null}
+        {tab === "ai" && (
+          <>
+            {inserted ? (
+              <span className="ai-chat-inserted">Inserted into canvas</span>
+            ) : lastAssistantHasDiagram ? (
+              <button type="button" className="ai-chat-insert-btn" onClick={handleInsert}>
+                Insert →
+              </button>
+            ) : null}
+          </>
+        )}
       </div>
     </section>
   );
@@ -324,13 +377,9 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure, inline
       {content}
     </div>
   );
+}
 
-  function lastAssistantHasDiagram(): boolean {
-    return messages.some((m) => m.role === "assistant" && m.diagramElements);
-  }
-
-  function getProviderPreset(provider: string): { requiresKey: boolean } {
-    const localProviders = new Set(["ollama", "lmstudio"]);
-    return { requiresKey: !localProviders.has(provider) };
-  }
+function getProviderPreset(provider: string): { requiresKey: boolean } {
+  const localProviders = new Set(["ollama", "lmstudio"]);
+  return { requiresKey: !localProviders.has(provider) };
 }
