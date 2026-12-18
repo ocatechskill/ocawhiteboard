@@ -3,28 +3,50 @@ import { mermaidToExcalidraw } from "../desktop/mermaid";
 import { normalizeAIElements } from "../desktop/ai";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
+type TabState = "idle" | "converting" | "done" | "error";
+
 type Props = {
   api: () => ExcalidrawImperativeAPI;
   onClose: () => void;
   /** When true, renders only the inner section (no backdrop) for use inside a tabbed dialog. */
   inline?: boolean;
+  /** Pre-loaded Mermaid code (for preview when tab is active). */
+  code?: string;
+  /** Callback when code changes (for live preview debounce). */
+  onCodeChange?: (code: string) => void;
+  /** Preview state from the parent (live SVG or error). */
+  preview?: { svg: string | null; error: string | null };
 };
 
 /** Paste Mermaid diagram code, convert to Excalidraw shapes, insert into canvas. */
-export function MermaidImportPanel({ api, onClose, inline }: Props) {
-  const [mermaidText, setMermaidText] = useState("");
-  const [status, setStatus] = useState<"idle" | "converting" | "done" | "error">("idle");
+export function MermaidImportPanel({
+  api,
+  onClose,
+  inline,
+  code,
+  onCodeChange,
+  preview,
+}: Props) {
+  const [mermaidText, setMermaidText] = useState(code ?? "");
+  const [status, setStatus] = useState<TabState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [elements, setElements] = useState<Array<Record<string, unknown>>>([]);
+
+  // Live preview: when parent passes preview state, just show it and wait for Convert
+  const showLivePreview = !!preview && !!code && status === "idle";
+
+  const handleCodeChange = (val: string) => {
+    setMermaidText(val);
+    onCodeChange?.(val);
+  };
 
   const handleConvert = async () => {
     if (!mermaidText.trim()) return;
     setStatus("converting");
     setError(null);
-
     try {
       const result = await mermaidToExcalidraw(mermaidText);
-      setElements(result.elements);
+      setElements(normalizeAIElements(result.elements));
       setStatus("done");
     } catch (err) {
       setStatus("error");
@@ -79,11 +101,27 @@ export function MermaidImportPanel({ api, onClose, inline }: Props) {
           id="mermaid-text"
           className="mermaid-textarea"
           value={mermaidText}
-          onChange={(event) => setMermaidText(event.target.value)}
+          onChange={(event) => handleCodeChange(event.target.value)}
           placeholder="flowchart TD\n    A[Start] --> B{Decision}\n    B -->|Yes| C[Done]\n    B -->|No| D[Retry]"
           rows={10}
         />
       </div>
+
+      {showLivePreview && (
+        <div className="mermaid-live-preview">
+          <p>Live preview:</p>
+          <div
+            dangerouslySetInnerHTML={{
+              __html: preview?.svg ?? "",
+            }}
+          />
+          {preview?.error && (
+            <p style={{ marginTop: "8px", color: "#dc2626" }}>
+              {preview.error}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="dialog-actions">
         <button type="button" onClick={onClose}>
