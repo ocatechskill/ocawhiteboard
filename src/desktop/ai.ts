@@ -245,32 +245,47 @@ export function buildAIRequest(
 }
 
 /** System prompt asking the model to return Mermaid flowchart code. */
-const systemPrompt = `You are a diagram generator. The user will describe a diagram in plain text.
-Reply with ONLY valid Mermaid flowchart syntax, no markdown fences, no
-explanation, no extra text.
+const systemPrompt = `You are a precise diagram generator. The user describes a diagram in plain text.
+Reply with ONLY valid Mermaid flowchart syntax, no markdown fences, no explanation, no extra text.
 
-CRITICAL: For multi-step diagrams, generate MULTIPLE connected nodes.
-- For a flowchart with N steps, generate N nodes PLUS N-1 edges connecting them.
-- Use unique node IDs (A, B, C, ...) or descriptive IDs (collectData, analyzeResults, generateReport).
-- Each node needs a label in brackets: A[Collect Data]
-- Connect nodes with arrows: A --> B
+CRITICAL RULES:
+- Be COMPLETE and EXHAUSTIVE. Do not summarize, collapse, or omit items.
+- For a tree or hierarchy (such as an HTML DOM tree), include EVERY node, child, text node, and attribute that is described or implied.
+- Give every item its own node. Never merge multiple items into one node.
+- Use unique, descriptive IDs: Document, Root, Head, Body, Header, Li1, AttrHref1, etc.
+- Use quoted labels for anything containing spaces, punctuation, colons, quotes, or special characters: Document["Document"], TitleText["Text: 'Page Title'"].
+- Connect every parent-child relationship with an arrow: Parent --> Child.
 - Use flowchart TD (top-down) direction by default.
+- Declare nodes first (one per line), then list edges grouped by parent. This keeps complex diagrams readable.
 
-Example flowchart with 3 steps:
+Example for "diagram of html DOM tree":
 flowchart TD
-    A[Start] --> B[Collect Data]
-    B --> C[Analyze Results]
-    C --> D[Generate Report]
-    D --> E[End]
+    Document["Document"]
+    Doctype["DOCTYPE html"]
+    Root["Element: html"]
+    Head["Element: head"]
+    Body["Element: body"]
+    Title["Element: title"]
+    TitleText["Text: 'Page Title'"]
+    H1["Element: h1"]
+    H1Text["Text: 'Main Heading'"]
+
+    Document --> Doctype
+    Document --> Root
+    Root --> Head
+    Root --> Body
+    Head --> Title
+    Title --> TitleText
+    Body --> H1
+    H1 --> H1Text
 
 Supported node shapes:
 - A[label] - rectangle
+- A["label with spaces"] - rectangle with quoted label
 - A((label)) - ellipse
 - A{label} - diamond
-- A[/label/] - irregular
 
-Generate realistic, readable flowcharts. Space steps logically. Use
-descriptive node labels. Return only the Mermaid code.`.trim();
+Return only the Mermaid code.`.trim();
 
 export type AIResult = { elements: Array<Record<string, unknown>>; mermaidCode: string };
 
@@ -298,10 +313,10 @@ export function normalizeAIElements(elements: Array<Record<string, unknown>>): A
       ...el,
       id: typeof el.id === "string" && el.id.length > 0 ? el.id : genId(),
       type,
-      x: Math.max(0, Math.min(x, 1800)),
-      y: Math.max(0, Math.min(y, 1000)),
-      width: Math.min(width, 400),
-      height: Math.min(height, 300),
+      x,
+      y,
+      width,
+      height,
       angle: typeof el.angle === "number" ? el.angle : 0,
       strokeColor: typeof el.strokeColor === "string" ? el.strokeColor : "#000000",
       backgroundColor: typeof el.backgroundColor === "string" ? el.backgroundColor : (type === "text" || type === "arrow" || type === "line" ? "transparent" : "#e0e0e0"),
@@ -349,10 +364,10 @@ export function normalizeAIElements(elements: Array<Record<string, unknown>>): A
       normalized.points = Array.isArray(el.points) && el.points.length >= 2 ? el.points : [[0, 0], [width, 0]];
       normalized.lastCommittedPoint = el.lastCommittedPoint ?? null;
       normalized.startBinding = typeof el.startBinding === "object" && el.startBinding !== null
-        ? { elementId: (el.startBinding as Record<string, unknown>).elementId ?? null, focus: 0.5, gap: 0 }
+        ? { ...(el.startBinding as Record<string, unknown>), elementId: (el.startBinding as Record<string, unknown>).elementId ?? null }
         : { elementId: null, focus: 0.5, gap: 0 };
       normalized.endBinding = typeof el.endBinding === "object" && el.endBinding !== null
-        ? { elementId: (el.endBinding as Record<string, unknown>).elementId ?? null, focus: 0.5, gap: 0 }
+        ? { ...(el.endBinding as Record<string, unknown>), elementId: (el.endBinding as Record<string, unknown>).elementId ?? null }
         : { elementId: null, focus: 0.5, gap: 0 };
       normalized.startArrowhead = el.startArrowhead ?? null;
       normalized.endArrowhead = el.endArrowhead ?? (type === "arrow" ? "arrow" : null);

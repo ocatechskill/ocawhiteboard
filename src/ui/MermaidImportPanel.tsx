@@ -42,9 +42,13 @@ export function MermaidImportPanel({ api, onClose }: Props) {
 
       // Center the view on the inserted elements so they are visible.
       try {
-        instance.scrollToContent?.();
+        instance.scrollToContent?.(normalized as any, { fitToContent: true, animate: true });
       } catch {
-        /* scrollToContent may not be available */
+        try {
+          instance.scrollToContent?.();
+        } catch {
+          /* scrollToContent may not be available */
+        }
       }
 
       onClose();

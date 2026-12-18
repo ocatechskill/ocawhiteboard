@@ -8,6 +8,7 @@ import { filterPaletteItems } from "../src/ui/CommandPalette";
 import { pdfPageSize } from "../src/desktop/pdfPage";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../src/desktop/settings";
 import { DEFAULT_AI_SETTINGS, AI_PROVIDERS, getProviderPreset, normalizeAIElements } from "../src/desktop/ai";
+import { mermaidToExcalidraw, parseMermaid } from "../src/desktop/mermaid";
 import {
   DEFAULT_SHORTCUTS,
   eventToShortcut,
@@ -474,15 +475,15 @@ describe("AI settings", () => {
     expect(result[0].id.length).toBeGreaterThan(0);
   });
 
-  it("normalizeAIElements clamps coordinates to canvas bounds", () => {
+  it("normalizeAIElements preserves large diagram coordinates", () => {
     const result = normalizeAIElements([
       { id: "a", type: "rectangle", x: -500, y: -300, width: 100, height: 60 },
       { id: "b", type: "rectangle", x: 5000, y: 5000, width: 100, height: 60 },
     ]);
-    expect(result[0].x).toBe(0);
-    expect(result[0].y).toBe(0);
-    expect(result[1].x).toBeLessThanOrEqual(1800);
-    expect(result[1].y).toBeLessThanOrEqual(1000);
+    expect(result[0].x).toBe(-500);
+    expect(result[0].y).toBe(-300);
+    expect(result[1].x).toBe(5000);
+    expect(result[1].y).toBe(5000);
   });
 
   it("normalizeAIElements uses defaults for invalid dimensions", () => {
@@ -527,5 +528,97 @@ describe("AI settings", () => {
       { id: "a", type: "rectangle", x: 100, y: 100, width: 100, height: 60 },
     ]);
     expect(result[0].elementIdType).toBe("id");
+  });
+});
+
+describe("mermaid conversion", () => {
+  it("parses quoted labels and every declared node", () => {
+    const parsed = parseMermaid(`flowchart TD
+      Document["Document"]
+      TitleText["Text: 'Page Title'"]
+      Document --> TitleText`);
+    expect(parsed.elements).toHaveLength(2);
+    expect(parsed.elements[0].label).toBe("Document");
+    expect(parsed.elements[1].label).toBe("Text: 'Page Title'");
+    expect(parsed.edges).toEqual([{ from: "Document", to: "TitleText", label: undefined }]);
+  });
+
+  it("parses inline nodes and edges on the same line", () => {
+    const parsed = parseMermaid(`graph TD
+      A[Collect Data] --> B[Analyze Results]
+      B --> C[Generate Report]`);
+    expect(parsed.elements.map((e) => e.label)).toEqual([
+      "Collect Data",
+      "Analyze Results",
+      "Generate Report",
+    ]);
+    expect(parsed.edges).toHaveLength(2);
+  });
+
+  it("lays out sibling branches horizontally instead of one vertical column", () => {
+    const result = mermaidToExcalidraw(`flowchart TD
+      Root["Root"]
+      A["Child A"]
+      B["Child B"]
+      C["Child C"]
+      Root --> A
+      Root --> B
+      Root --> C`);
+    const shapes = result.elements.filter((el) => el.type !== "text" && el.type !== "arrow");
+    expect(shapes).toHaveLength(4);
+    const xs = shapes.map((el) => Number(el.x));
+    expect(new Set(xs).size).toBeGreaterThan(1);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(200);
+    const arrows = result.elements.filter((el) => el.type === "arrow");
+    expect(arrows).toHaveLength(3);
+  });
+
+  it("handles a complex DOM tree with quoted labels", () => {
+    const parsed = parseMermaid(`flowchart TD
+      Document["Document"]
+      Doctype["DOCTYPE html"]
+      Root["Element: html"]
+      Head["Element: head"]
+      Body["Element: body"]
+      Title["Element: title"]
+      TitleText["Text: 'Page Title'"]
+      Header["Element: header"]
+      Nav["Element: nav"]
+      Main["Element: main"]
+      Footer["Element: footer"]
+      Document --> Doctype
+      Document --> Root
+      Root --> Head
+      Root --> Body
+      Head --> Title
+      Title --> TitleText
+      Body --> Header
+      Body --> Main
+      Body --> Footer
+      Header --> Nav`);
+    expect(parsed.elements).toHaveLength(11);
+    expect(parsed.edges).toHaveLength(10);
+    expect(parsed.elements.find((e) => e.id === "TitleText")?.label).toBe("Text: 'Page Title'");
+
+    const converted = mermaidToExcalidraw(`flowchart TD
+      Document["Document"]
+      Root["Element: html"]
+      Head["Element: head"]
+      Body["Element: body"]
+      Header["Element: header"]
+      Nav["Element: nav"]
+      Main["Element: main"]
+      Footer["Element: footer"]
+      Document --> Root
+      Root --> Head
+      Root --> Body
+      Body --> Header
+      Body --> Main
+      Body --> Footer
+      Header --> Nav`);
+    const shapes = converted.elements.filter((el) => el.type !== "text" && el.type !== "arrow");
+    const xs = shapes.map((el) => Number(el.x));
+    expect(new Set(xs).size).toBeGreaterThan(2);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(400);
   });
 });

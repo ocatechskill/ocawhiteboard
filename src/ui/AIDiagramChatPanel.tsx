@@ -134,9 +134,16 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
         appState: instance.getAppState(),
       });
       try {
-        instance.scrollToContent?.();
+        instance.scrollToContent?.(lastAssistantMsg.diagramElements as any, {
+          fitToContent: true,
+          animate: true,
+        });
       } catch {
-        /* ignore */
+        try {
+          instance.scrollToContent?.();
+        } catch {
+          /* ignore */
+        }
       }
       setInserted(true);
       setTimeout(() => onClose(), 300);
