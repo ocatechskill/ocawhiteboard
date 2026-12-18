@@ -2020,3 +2020,154 @@ body {
     color: #4ade80;
   }
 }
+
+/* Unified diagram dialog */
+.diagram-dialog {
+  width: min(980px, calc(100vw - 32px));
+  height: min(720px, calc(100vh - 32px));
+  overflow: hidden;
+  border: 1px solid #e4e4e7;
+  border-radius: 12px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+
+.diagram-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e4e4e7;
+  background: #fafafa;
+}
+
+.diagram-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #18181b;
+}
+
+.diagram-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.diagram-tab {
+  padding: 6px 12px;
+  font-size: 13px;
+  color: #52525b;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.diagram-tab:hover {
+  background: #f3f4f6;
+}
+
+.diagram-tab.active {
+  color: #2563eb;
+  background: #eff6ff;
+  font-weight: 600;
+}
+
+.diagram-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.diagram-btn {
+  padding: 6px 14px;
+  font-size: 13px;
+  color: #2563eb;
+  background: transparent;
+  border: 1px solid #2563eb;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.diagram-btn:hover {
+  background: #eff6ff;
+}
+
+.diagram-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.diagram-body .mermaid-panel.inline {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.diagram-body .ai-chat-panel.inline {
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.diagram-body .ai-chat-panel.inline .ai-chat-body {
+  flex: 1;
+  overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+  .diagram-dialog {
+    border-color: #2e2e2e;
+    background: #1e1e1e;
+  }
+
+  .diagram-header {
+    border-bottom-color: #2e2e2e;
+    background: #27272a;
+  }
+
+  .diagram-header h2 {
+    color: #e4e4e7;
+  }
+
+  .diagram-tab {
+    color: #a1a1aa;
+  }
+
+  .diagram-tab:hover {
+    background: #3a3a3a;
+  }
+
+  .diagram-tab.active {
+    color: #2563eb;
+    background: #172a4a;
+  }
+
+  .diagram-btn {
+    color: #60a5fa;
+    border-color: #60a5fa;
+  }
+
+  .diagram-btn:hover {
+    background: #1e3a5f;
+    color: #e4e4e7;
+  }
+
+  .diagram-body .mermaid-panel.inline {
+    background: transparent;
+  }
+
+  .diagram-body .ai-chat-panel.inline {
+    background: transparent;
+  }
+}

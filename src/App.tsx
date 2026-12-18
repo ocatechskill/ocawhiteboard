@@ -58,8 +58,7 @@ import { BrandMenu } from "./ui/BrandMenu";
 import { BrandWelcome } from "./ui/BrandWelcome";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { loadSettings, normalizeSettings, readSettings, saveSettings, type Settings } from "./desktop/settings";
-import { AIDiagramChatPanel } from "./ui/AIDiagramChatPanel";
-import { MermaidImportPanel } from "./ui/MermaidImportPanel";
+import { UnifiedDiagramDialog } from "./ui/UnifiedDiagramDialog";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -120,8 +119,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [aiOpen, setAIOpen] = useState(false);
-  const [mermaidOpen, setMermaidOpen] = useState(false);
+  const [diagramDialogOpen, setDiagramDialogOpen] = useState(false);
+  const [diagramDialogTab, setDiagramDialogTab] = useState<"mermaid" | "ai">("mermaid");
   const [, setClosedTabs] = useState<Doc[]>([]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const updateAbortRef = useRef<AbortController | null>(null);
@@ -1061,10 +1060,12 @@ Download and install it now, or open the release page?`,
           setShortcutsOpen(true);
           break;
         case "ai-diagram":
-          setAIOpen(true);
+          setDiagramDialogTab("ai");
+          setDiagramDialogOpen(true);
           break;
         case "mermaid-import":
-          setMermaidOpen(true);
+          setDiagramDialogTab("mermaid");
+          setDiagramDialogOpen(true);
           break;
         case "commands":
           setPaletteOpen(true);
@@ -1178,11 +1179,13 @@ Download and install it now, or open the release page?`,
       return;
     }
     if (id === "ai-diagram") {
-      setAIOpen(true);
+      setDiagramDialogTab("ai");
+      setDiagramDialogOpen(true);
       return;
     }
     if (id === "mermaid-import") {
-      setMermaidOpen(true);
+      setDiagramDialogTab("mermaid");
+      setDiagramDialogOpen(true);
       return;
     }
     runAction(id as MenuAction);
@@ -1539,21 +1542,16 @@ Download and install it now, or open the release page?`,
           onClose={() => setShortcutsOpen(false)}
         />
       ) : null}
-      {aiOpen ? (
-        <AIDiagramChatPanel
-          settings={ai}
+      {diagramDialogOpen ? (
+        <UnifiedDiagramDialog
           api={api}
-          onClose={() => setAIOpen(false)}
+          settings={ai}
+          onClose={() => setDiagramDialogOpen(false)}
           onConfigure={() => {
-            setAIOpen(false);
+            setDiagramDialogOpen(false);
             setSettingsOpen(true);
           }}
-        />
-      ) : null}
-      {mermaidOpen ? (
-        <MermaidImportPanel
-          api={api}
-          onClose={() => setMermaidOpen(false)}
+          initialTab={diagramDialogTab}
         />
       ) : null}
       {message ? <div className="toast">{message}</div> : null}
