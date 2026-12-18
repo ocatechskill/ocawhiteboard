@@ -9,7 +9,10 @@ import { layout } from "dagre-d3-es/src/dagre/index.js";
  * - Edges: A --> B, A -->|label| B, A[label] --> B[label]
  *
  * Layout uses Dagre so complex trees branch horizontally instead of stacking
- * every node in one vertical column.
+ * every node in one vertical column. The final elements are produced by
+ * Excalidraw's own `convertToExcalidrawElements`, so arrows get real
+ * `startBinding` / `endBinding` values exactly like Excalidraw's built-in
+ * Text-to-Diagram feature.
  */
 
 export type MermaidElement = { id: string; label: string; shape: "rect" | "ellipse" | "diamond" };
@@ -100,8 +103,6 @@ function genId(): string {
     return v.toString(16);
   });
 }
-
-const NOW = Date.now();
 
 type Box = { id: string; x: number; y: number; width: number; height: number; label: string };
 type Point = { x: number; y: number };
@@ -227,7 +228,6 @@ function computeLayout(
       boxes.set(id, { id, label: el.label, x, y, width: size.width, height: size.height });
       cursor += size.width + columnGap;
     }
-    // center the row (for top-down layouts)
     if (rankdir === "TB" || rankdir === "BT") {
       const maxWidth = Math.max(...[...byDepth.values()].map((row) =>
         row.reduce((sum, id) => sum + (sizes.get(id)?.width ?? 200) + columnGap, -columnGap),
@@ -260,118 +260,46 @@ function edgeEndpoints(from: Box, to: Box, points?: Point[]): Point[] {
   ];
 }
 
-function pointAlong(points: Point[], fraction: number): Point {
-  if (points.length === 0) return { x: 0, y: 0 };
-  if (points.length === 1) return points[0];
-  let total = 0;
-  const lengths: number[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const len = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-    lengths.push(len);
-    total += len;
-  }
-  if (total === 0) return points[0];
-  let target = total * Math.max(0, Math.min(1, fraction));
-  for (let i = 0; i < lengths.length; i++) {
-    if (target <= lengths[i]) {
-      const t = lengths[i] === 0 ? 0 : target / lengths[i];
-      return {
-        x: points[i].x + (points[i + 1].x - points[i].x) * t,
-        y: points[i].y + (points[i + 1].y - points[i].y) * t,
-      };
-    }
-    target -= lengths[i];
-  }
-  return points[points.length - 1];
+function diagramRankdir(cleaned: string): "TB" | "BT" | "LR" | "RL" {
+  const match = cleaned.match(/^\s*(?:flowchart|graph)\s+(TD|TB|BT|LR|RL)\s*$/im);
+  const dir = (match?.[1] ?? "TD").toUpperCase();
+  if (dir === "LR") return "LR";
+  if (dir === "RL") return "RL";
+  if (dir === "BT") return "BT";
+  return "TB";
 }
 
-/** Convert parsed Mermaid to Excalidraw element JSON. */
-export function mermaidToExcalidraw(text: string): { elements: Array<Record<string, unknown>> } {
+/** Parse Mermaid into Excalidraw element skeletons (no Excalidraw import needed).
+ *
+ * Containers carry a `label` and arrows carry `start`/`end` references. Passing
+ * these skeletons to Excalidraw's `convertToExcalidrawElements` yields bound
+ * text and truly bound arrows, matching Excalidraw's own Text-to-Diagram.
+ */
+export function mermaidToSkeletons(text: string): { elements: Array<Record<string, unknown>> } {
   const cleaned = cleanMermaidInput(text);
   const { elements, edges } = parseMermaid(cleaned);
-  const excalidrawElements: Array<Record<string, unknown>> = [];
-
-  const dirMatch = cleaned.match(/^\s*(?:flowchart|graph)\s+(TD|TB|BT|LR|RL)\s*$/im);
-  const dir = (dirMatch?.[1] ?? "TD").toUpperCase();
-  const rankdir: "TB" | "BT" | "LR" | "RL" =
-    dir === "LR" ? "LR" : dir === "RL" ? "RL" : dir === "BT" ? "BT" : "TB";
-
-  const { boxes, edgePoints } = computeLayout(elements, edges, rankdir);
+  const { boxes, edgePoints } = computeLayout(elements, edges, diagramRankdir(cleaned));
+  const skeletons: Array<Record<string, unknown>> = [];
 
   for (const el of elements) {
     const box = boxes.get(el.id);
     if (!box) continue;
-    const shapeId = `m_${el.id}`;
-    const textId = `m_${el.id}_label`;
-    const shapeType = el.shape === "diamond" ? "diamond" : el.shape === "ellipse" ? "ellipse" : "rectangle";
-    const fontSize = 18;
-    const textWidth = Math.max(40, box.width - 24);
-    const textHeight = 26;
-
-    excalidrawElements.push({
-      id: shapeId,
-      type: shapeType,
+    skeletons.push({
+      id: `m_${el.id}`,
+      type: el.shape === "diamond" ? "diamond" : el.shape === "ellipse" ? "ellipse" : "rectangle",
       x: box.x,
       y: box.y,
       width: box.width,
       height: box.height,
-      angle: 0,
-      strokeColor: "#1e1e1e",
-      backgroundColor: "#a5d8ff",
-      fillStyle: "hachure",
       strokeWidth: 2,
-      strokeStyle: "solid",
-      roughness: 1,
-      opacity: 100,
-      groupIds: [],
-      frameId: null,
-      roundness: { type: 3 },
-      seed: Math.floor(Math.random() * 1000000),
-      version: 1,
-      versionNonce: Math.floor(Math.random() * 1000000),
-      isDeleted: false,
-      boundElements: [{ id: textId, type: "text" }],
-      updated: NOW,
-      link: null,
-      locked: false,
-    });
-
-    excalidrawElements.push({
-      id: textId,
-      type: "text",
-      x: box.x + (box.width - textWidth) / 2,
-      y: box.y + (box.height - textHeight) / 2,
-      width: textWidth,
-      height: textHeight,
-      angle: 0,
-      strokeColor: "#1e1e1e",
-      backgroundColor: "transparent",
-      fillStyle: "hachure",
-      strokeWidth: 1,
-      strokeStyle: "solid",
-      roughness: 1,
-      opacity: 100,
-      groupIds: [],
-      frameId: null,
-      roundness: null,
-      seed: Math.floor(Math.random() * 1000000),
-      version: 1,
-      versionNonce: Math.floor(Math.random() * 1000000),
-      isDeleted: false,
-      boundElements: null,
-      updated: NOW,
-      link: null,
-      locked: false,
-      text: box.label,
-      fontSize,
-      fontFamily: 1,
-      textAlign: "center",
-      verticalAlign: "middle",
-      baseline: 18,
-      containerId: shapeId,
-      originalText: box.label,
-      autoResize: true,
-      lineHeight: 1.25,
+      roundness: el.shape === "diamond" || el.shape === "ellipse" ? null : { type: 3 },
+      label: {
+        text: box.label,
+        fontSize: 18,
+        fontFamily: 1,
+        textAlign: "center",
+        verticalAlign: "middle",
+      },
     });
   }
 
@@ -380,96 +308,37 @@ export function mermaidToExcalidraw(text: string): { elements: Array<Record<stri
     const to = boxes.get(edge.to);
     if (!from || !to) continue;
 
-    const key = `${edge.from}-->${edge.to}`;
+    const key = `${from.id}-->${to.id}`;
     const points = edgeEndpoints(from, to, edgePoints.get(key));
     const origin = points[0];
-    const arrowId = genId();
-
-    excalidrawElements.push({
-      id: arrowId,
+    skeletons.push({
+      id: genId(),
       type: "arrow",
       x: origin.x,
       y: origin.y,
-      width: Math.max(1, Math.abs(points[points.length - 1].x - origin.x)),
-      height: Math.max(1, Math.abs(points[points.length - 1].y - origin.y)),
-      angle: 0,
-      strokeColor: "#1e1e1e",
-      backgroundColor: "transparent",
-      fillStyle: "hachure",
       strokeWidth: 2,
-      strokeStyle: "solid",
-      roughness: 1,
-      opacity: 100,
-      groupIds: [],
-      frameId: null,
       roundness: { type: 2 },
-      seed: Math.floor(Math.random() * 1000000),
-      version: 1,
-      versionNonce: Math.floor(Math.random() * 1000000),
-      isDeleted: false,
-      boundElements: null,
-      updated: NOW,
-      link: null,
-      locked: false,
       points: points.map((p) => [p.x - origin.x, p.y - origin.y]),
-      lastCommittedPoint: null,
-      startBinding: { elementId: from.id, focus: 0, gap: 8, fixedPoint: null },
-      endBinding: { elementId: to.id, focus: 0, gap: 8, fixedPoint: null },
-      startArrowhead: null,
-      endArrowhead: "arrow",
-      elbows: [],
+      start: { id: `m_${edge.from}` },
+      end: { id: `m_${edge.to}` },
+      ...(edge.label ? { label: { text: edge.label, fontSize: 14 } } : {}),
     });
-
-    const fromShape = excalidrawElements.find((e) => e.id === from.id);
-    const toShape = excalidrawElements.find((e) => e.id === to.id);
-    for (const shape of [fromShape, toShape]) {
-      if (!shape) continue;
-      const bound = Array.isArray(shape.boundElements) ? (shape.boundElements as any[]) : [];
-      bound.push({ id: arrowId, type: "arrow" });
-      shape.boundElements = bound;
-    }
-
-    if (edge.label) {
-      const mid = pointAlong(points, 0.5);
-      excalidrawElements.push({
-        id: genId(),
-        type: "text",
-        x: mid.x - 24,
-        y: mid.y - 14,
-        width: Math.max(40, edge.label.length * 8),
-        height: 20,
-        angle: 0,
-        strokeColor: "#1e1e1e",
-        backgroundColor: "transparent",
-        fillStyle: "hachure",
-        strokeWidth: 1,
-        strokeStyle: "solid",
-        roughness: 1,
-        opacity: 100,
-        groupIds: [],
-        frameId: null,
-        roundness: null,
-        seed: Math.floor(Math.random() * 1000000),
-        version: 1,
-        versionNonce: Math.floor(Math.random() * 1000000),
-        isDeleted: false,
-        boundElements: null,
-        updated: NOW,
-        link: null,
-        locked: false,
-        text: edge.label,
-        fontSize: 14,
-        fontFamily: 1,
-        textAlign: "center",
-        verticalAlign: "middle",
-        baseline: 14,
-        containerId: null,
-        originalText: edge.label,
-        autoResize: true,
-        lineHeight: 1.25,
-      });
-    }
   }
 
-  return { elements: excalidrawElements };
+  return { elements: skeletons };
+}
+
+/** Convert parsed Mermaid into real Excalidraw elements.
+ *
+ * The Excalidraw bundle is imported lazily so pure parser/layout code (and its
+ * tests) never needs a browser DOM. The converter computes focus/gap/bound-
+ * element data for us, producing the same structure as Excalidraw's own output.
+ */
+export async function mermaidToExcalidraw(text: string): Promise<{ elements: Array<Record<string, unknown>> }> {
+  const { elements } = mermaidToSkeletons(text);
+  if (elements.length === 0) return { elements: [] };
+
+  const { convertToExcalidrawElements } = await import("@excalidraw/excalidraw");
+  const converted = convertToExcalidrawElements(elements as never[], { regenerateIds: false });
+  return { elements: converted.map((el) => ({ ...el }) as Record<string, unknown>) };
 }

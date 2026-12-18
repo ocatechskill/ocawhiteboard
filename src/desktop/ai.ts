@@ -437,7 +437,7 @@ export async function generateDiagram(
 
   const json = (await response.json()) as unknown;
   const rawText = extractText(json, settings.provider);
-  const elements = extractElements(json, settings.provider);
+  const elements = await extractElements(json, settings.provider);
 
   if (elements.length === 0) {
     const preview = JSON.stringify(json).slice(0, 300);
@@ -453,12 +453,12 @@ export async function generateDiagram(
 /** Try to extract Excalidraw elements from provider response.
  * The AI now returns Mermaid flowchart code, so we parse it into Excaladraw elements.
  * Falls back to JSON parsing if the response contains JSON instead. */
-function extractElements(json: unknown, provider: AIProviderId): Array<Record<string, unknown>> {
+async function extractElements(json: unknown, provider: AIProviderId): Promise<Array<Record<string, unknown>>> {
   /** Try Mermaid parsing first using the text already extracted at the caller level. */
   const text = extractText(json, provider);
   if (text && text.trim()) {
     try {
-      const result = mermaidToExcalidraw(text);
+      const result = await mermaidToExcalidraw(text);
       if (result.elements.length > 0) return result.elements;
     } catch {
       /* fall through to JSON parsing */

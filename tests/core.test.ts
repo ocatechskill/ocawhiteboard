@@ -8,7 +8,7 @@ import { filterPaletteItems } from "../src/ui/CommandPalette";
 import { pdfPageSize } from "../src/desktop/pdfPage";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../src/desktop/settings";
 import { DEFAULT_AI_SETTINGS, AI_PROVIDERS, getProviderPreset, normalizeAIElements } from "../src/desktop/ai";
-import { mermaidToExcalidraw, parseMermaid } from "../src/desktop/mermaid";
+import { mermaidToSkeletons, parseMermaid } from "../src/desktop/mermaid";
 import {
   DEFAULT_SHORTCUTS,
   eventToShortcut,
@@ -556,7 +556,7 @@ describe("mermaid conversion", () => {
   });
 
   it("lays out sibling branches horizontally instead of one vertical column", () => {
-    const result = mermaidToExcalidraw(`flowchart TD
+    const result = mermaidToSkeletons(`flowchart TD
       Root["Root"]
       A["Child A"]
       B["Child B"]
@@ -564,13 +564,36 @@ describe("mermaid conversion", () => {
       Root --> A
       Root --> B
       Root --> C`);
-    const shapes = result.elements.filter((el) => el.type !== "text" && el.type !== "arrow");
+    const shapes = result.elements.filter((el) => el.type !== "arrow");
     expect(shapes).toHaveLength(4);
     const xs = shapes.map((el) => Number(el.x));
     expect(new Set(xs).size).toBeGreaterThan(1);
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(200);
     const arrows = result.elements.filter((el) => el.type === "arrow");
     expect(arrows).toHaveLength(3);
+  });
+
+  it("binds every arrow to its shape IDs like Excalidraw's own converter", () => {
+    const result = mermaidToSkeletons(`flowchart TD
+      A["Start"] --> B["Finish"]
+      B --> C["Done"]`);
+    const shapes = result.elements.filter((el) => el.type !== "arrow");
+    const shapeIds = new Set(shapes.map((el) => String(el.id)));
+    expect(shapeIds).toEqual(new Set(["m_A", "m_B", "m_C"]));
+    for (const shape of shapes) {
+      expect(shape.label).toMatchObject({ text: expect.any(String), textAlign: "center" });
+    }
+    const arrows = result.elements.filter((el) => el.type === "arrow");
+    expect(arrows).toHaveLength(2);
+    expect(Array.isArray(arrows[0].points)).toBe(true);
+    expect(arrows[0].start).toEqual({ id: "m_A" });
+    expect(arrows[0].end).toEqual({ id: "m_B" });
+    expect(arrows[1].start).toEqual({ id: "m_B" });
+    expect(arrows[1].end).toEqual({ id: "m_C" });
+    for (const arrow of arrows) {
+      expect(shapeIds.has(String((arrow.start as { id: string }).id))).toBe(true);
+      expect(shapeIds.has(String((arrow.end as { id: string }).id))).toBe(true);
+    }
   });
 
   it("handles a complex DOM tree with quoted labels", () => {
@@ -600,7 +623,7 @@ describe("mermaid conversion", () => {
     expect(parsed.edges).toHaveLength(10);
     expect(parsed.elements.find((e) => e.id === "TitleText")?.label).toBe("Text: 'Page Title'");
 
-    const converted = mermaidToExcalidraw(`flowchart TD
+    const converted = mermaidToSkeletons(`flowchart TD
       Document["Document"]
       Root["Element: html"]
       Head["Element: head"]
@@ -616,9 +639,12 @@ describe("mermaid conversion", () => {
       Body --> Main
       Body --> Footer
       Header --> Nav`);
-    const shapes = converted.elements.filter((el) => el.type !== "text" && el.type !== "arrow");
+    const shapes = converted.elements.filter((el) => el.type !== "arrow");
     const xs = shapes.map((el) => Number(el.x));
     expect(new Set(xs).size).toBeGreaterThan(2);
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(400);
+    const arrows = converted.elements.filter((el) => el.type === "arrow");
+    expect(arrows).toHaveLength(7);
+    expect(arrows.every((el) => Boolean(el.start && el.end))).toBe(true);
   });
 });
