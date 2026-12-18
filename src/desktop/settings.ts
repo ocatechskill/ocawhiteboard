@@ -1,9 +1,12 @@
 import type { ThemeChoice } from "./menu";
 import { DEFAULT_SHORTCUTS } from "./shortcuts";
 import { DEFAULT_AI_SETTINGS, AI_PROVIDERS, type AIProviderId, type AISettings } from "./ai";
+import { isDesktop, nl } from "./env";
+import { dataDir } from "./session";
 
 const THEME_KEY = "ocawhiteboard.theme";
 const SETTINGS_KEY = "ocawhiteboard.settings";
+const SETTINGS_FILE = "settings.json";
 
 /** Settings schema version. Bump when the shape changes to trigger migration. */
 const SETTINGS_VERSION = 1;
@@ -90,14 +93,12 @@ export function normalizeSettings(value: unknown): Settings {
   return { theme, autosaveMs, shortcuts, ai, settingsVersion };
 }
 
-/** Read settings from local storage. The old theme key still wins for the theme. */
-export function readSettings(): Settings {
+/** Read settings from localStorage as a fallback/migration source. */
+function readLegacySettings(): Settings {
   let parsed: unknown = null;
   try {
     const stored = localStorage.getItem(SETTINGS_KEY);
-    if (stored) {
-      parsed = JSON.parse(stored);
-    }
+    if (stored) parsed = JSON.parse(stored);
   } catch {
     parsed = null;
   }
@@ -108,20 +109,59 @@ export function readSettings(): Settings {
   } catch {
     legacyTheme = null;
   }
-  if (isThemeChoice(legacyTheme)) {
-    settings.theme = legacyTheme;
-  }
+  if (isThemeChoice(legacyTheme) && !parsed) settings.theme = legacyTheme;
   return settings;
 }
 
-/** Save settings. Also writes the old theme key so older builds keep the theme. */
-export function saveSettings(settings: Settings): void {
-  const clean = normalizeSettings(settings);
+function readSettingsFile(): Promise<Settings | null> {
+  return (async () => {
+    if (!isDesktop()) return null;
+    try {
+      const text = await nl().filesystem.readFile(`${await dataDir()}/${SETTINGS_FILE}`);
+      return normalizeSettings(JSON.parse(text));
+    } catch {
+      return null;
+    }
+  })();
+}
+
+/** Save to localStorage as a browser fallback. */
+function writeLegacySettings(settings: Settings): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(clean));
-    localStorage.setItem(THEME_KEY, clean.theme);
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(THEME_KEY, settings.theme);
   } catch {
     // Storage can be full or blocked. The panel still works for this session.
+  }
+}
+
+/** Read settings synchronously for initial render. The on-disk value is loaded in
+ * `loadSettings()` after Neutralino initializes, which is the value used going forward. */
+export function readSettings(): Settings {
+  return readLegacySettings();
+}
+
+/** Load the authoritative settings from the persistent app data directory.
+ * Migrates old localStorage settings on first run. */
+export async function loadSettings(): Promise<Settings> {
+  const fromFile = await readSettingsFile();
+  if (fromFile) return fromFile;
+  const legacy = readLegacySettings();
+  await saveSettings(legacy);
+  return legacy;
+}
+
+/** Save settings persistently. Writes to the data directory so they survive
+ * restarts and app updates, and mirrors to localStorage for compatibility. */
+export async function saveSettings(settings: Settings): Promise<void> {
+  const clean = normalizeSettings(settings);
+  writeLegacySettings(clean);
+  if (isDesktop()) {
+    try {
+      await nl().filesystem.writeFile(`${await dataDir()}/${SETTINGS_FILE}`, JSON.stringify(clean));
+    } catch {
+      // Keep the in-memory session working even if disk write fails.
+    }
   }
 }
 

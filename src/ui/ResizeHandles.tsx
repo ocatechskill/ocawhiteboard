@@ -126,7 +126,7 @@ export function ResizeHandles() {
     await apply(drag);
     if (dragRef.current === drag) dragRef.current = null;
     const bounds = await readWindowBounds();
-    if (bounds) saveWindowBounds(bounds);
+    if (bounds) await saveWindowBounds(bounds);
   };
 
   if (hidden) return null;

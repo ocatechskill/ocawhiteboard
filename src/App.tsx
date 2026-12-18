@@ -57,7 +57,7 @@ import { ResizeHandles } from "./ui/ResizeHandles";
 import { BrandMenu } from "./ui/BrandMenu";
 import { BrandWelcome } from "./ui/BrandWelcome";
 import { SettingsPanel } from "./ui/SettingsPanel";
-import { normalizeSettings, readSettings, saveSettings, type Settings } from "./desktop/settings";
+import { loadSettings, normalizeSettings, readSettings, saveSettings, type Settings } from "./desktop/settings";
 import { AIDiagramChatPanel } from "./ui/AIDiagramChatPanel";
 import { MermaidImportPanel } from "./ui/MermaidImportPanel";
 
@@ -106,6 +106,8 @@ export default function App() {
     readSettings().shortcuts,
   );
   const [ai, setAI] = useState(() => readSettings().ai);
+  const [settingsVersion, setSettingsVersion] = useState(() => readSettings().settingsVersion);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false,
   );
@@ -144,10 +146,25 @@ export default function App() {
   }, [activeId]);
 
   useEffect(() => {
-    const current = readSettings();
-    saveSettings({ theme, autosaveMs: current.autosaveMs, shortcuts, ai, settingsVersion: current.settingsVersion });
-    localStorage.setItem("ocawhiteboard.theme", theme);
-  }, [theme, shortcuts, ai]);
+    let cancelled = false;
+    void loadSettings().then((loaded) => {
+      if (cancelled) return;
+      setTheme(loaded.theme);
+      setAutosaveMs(loaded.autosaveMs);
+      setShortcuts(loaded.shortcuts);
+      setAI(loaded.ai);
+      setSettingsVersion(loaded.settingsVersion);
+      setSettingsLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    void saveSettings({ theme, autosaveMs, shortcuts, ai, settingsVersion });
+  }, [theme, autosaveMs, shortcuts, ai, settingsVersion, settingsLoaded]);
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
@@ -208,8 +225,7 @@ export default function App() {
     setTheme(clean.theme);
     setAutosaveMs(clean.autosaveMs);
     setAI(clean.ai);
-    saveSettings(clean);
-    localStorage.setItem("ocawhiteboard.theme", clean.theme);
+    setSettingsVersion(clean.settingsVersion);
   }, []);
 
   const showInfo = useCallback(    async (title: string, body: string) => {
@@ -1511,7 +1527,7 @@ Download and install it now, or open the release page?`,
       {dialog ? <Dialog request={dialog} onClose={closeDialog} /> : null}
       {settingsOpen ? (
         <SettingsPanel
-          settings={{ theme, autosaveMs, shortcuts, ai, settingsVersion: readSettings().settingsVersion }}
+          settings={{ theme, autosaveMs, shortcuts, ai, settingsVersion }}
           onChange={applySettings}
           onClose={() => setSettingsOpen(false)}
         />

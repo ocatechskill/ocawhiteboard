@@ -1,4 +1,5 @@
 import { isDesktop, nl } from "./env";
+import { dataDir } from "./session";
 
 export type WindowBounds = {
   x: number;
@@ -8,14 +9,13 @@ export type WindowBounds = {
 };
 
 const BOUNDS_KEY = "ocawhiteboard.window";
+const BOUNDS_FILE = "window.json";
 export const MIN_WIDTH = 900;
 export const MIN_HEIGHT = 600;
 
-export function loadWindowBounds(): WindowBounds | null {
+function normalizeBounds(value: unknown): WindowBounds | null {
   try {
-    const raw = localStorage.getItem(BOUNDS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<WindowBounds>;
+    const parsed = value as Partial<WindowBounds>;
     if (
       typeof parsed.x !== "number" ||
       typeof parsed.y !== "number" ||
@@ -35,18 +35,50 @@ export function loadWindowBounds(): WindowBounds | null {
   }
 }
 
-export function saveWindowBounds(bounds: WindowBounds): void {
+function readLegacyBounds(): WindowBounds | null {
   try {
-    localStorage.setItem(BOUNDS_KEY, JSON.stringify(bounds));
+    const raw = localStorage.getItem(BOUNDS_KEY);
+    return raw ? normalizeBounds(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadWindowBounds(): WindowBounds | null {
+  return readLegacyBounds();
+}
+
+async function readBoundsFile(): Promise<WindowBounds | null> {
+  if (!isDesktop()) return null;
+  try {
+    const text = await nl().filesystem.readFile(`${await dataDir()}/${BOUNDS_FILE}`);
+    return normalizeBounds(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+export async function saveWindowBounds(bounds: WindowBounds): Promise<void> {
+  const clean = normalizeBounds(bounds);
+  if (!clean) return;
+  try {
+    localStorage.setItem(BOUNDS_KEY, JSON.stringify(clean));
   } catch {
     // Storage may be full or blocked; window size is not critical.
+  }
+  if (isDesktop()) {
+    try {
+      await nl().filesystem.writeFile(`${await dataDir()}/${BOUNDS_FILE}`, JSON.stringify(clean));
+    } catch {
+      // Keep the window size for this session if disk write fails.
+    }
   }
 }
 
 /** Apply the last saved size and position when the window opens. */
 export async function restoreWindowBounds(): Promise<void> {
   if (!isDesktop()) return;
-  const bounds = loadWindowBounds();
+  const bounds = (await readBoundsFile()) ?? loadWindowBounds();
   if (!bounds) return;
   try {
     if (await nl().window.isMaximized()) return;
