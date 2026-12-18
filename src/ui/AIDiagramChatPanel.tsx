@@ -34,6 +34,7 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
 
   // Render Mermaid preview as SVG
   useEffect(() => {
+    let cancelled = false;
     const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant" && m.mermaidCode);
     if (!lastAssistantMsg?.mermaidCode) {
       if (previewRef.current) previewRef.current.innerHTML = "";
@@ -42,7 +43,8 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
     if (!previewRef.current) return;
 
     // Render the raw Mermaid response to SVG in the preview pane.
-    const renderId = `mermaid-${Date.now()}`;
+    // Use a DOM-safe id (no leading digit, no hyphens) and a dedicated container.
+    const renderId = `ocawbMermaid${Date.now()}`;
     mermaid.initialize({
       startOnLoad: false,
       theme: "default",
@@ -51,8 +53,9 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
     mermaid
       .render(renderId, lastAssistantMsg.mermaidCode)
       .then(({ svg }) => {
-        if (previewRef.current) previewRef.current.innerHTML = svg;
-        const svgEl = previewRef.current?.querySelector("svg");
+        if (cancelled || !previewRef.current) return;
+        previewRef.current.innerHTML = svg;
+        const svgEl = previewRef.current.querySelector("svg");
         if (svgEl) {
           svgEl.style.width = "100%";
           svgEl.style.height = "100%";
@@ -60,8 +63,13 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
         }
       })
       .catch(() => {
-        if (previewRef.current) previewRef.current.innerHTML = `<div style="padding:20px;color:#dc2626;">Unable to render diagram preview.</div>`;
+        if (!cancelled && previewRef.current) {
+          previewRef.current.innerHTML = `<div style="padding:20px;color:#dc2626;">Unable to render diagram preview.</div>`;
+        }
       });
+    return () => {
+      cancelled = true;
+    };
   }, [messages]);
 
   const scrollToBottom = () => {
@@ -279,9 +287,7 @@ export function AIDiagramChatPanel({ settings, api, onClose, onConfigure }: Prop
           {/* Right column: Diagram preview */}
           <div className="ai-chat-right">
             <div className="ai-chat-preview">
-              {previewRef.current ? (
-                <div ref={previewRef} className="ai-chat-preview-svg" />
-              ) : null}
+              <div ref={previewRef} className="ai-chat-preview-svg" />
               {!messages.some((m) => m.role === "assistant" && m.mermaidCode) && (
                 <div className="ai-chat-preview-empty">
                   <p>Your diagram will appear here.</p>

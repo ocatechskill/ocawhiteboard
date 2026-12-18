@@ -1822,6 +1822,7 @@ body {
 }
 
 .ai-chat-preview {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
@@ -1831,20 +1832,25 @@ body {
 }
 
 .ai-chat-preview-svg {
-  max-width: 100%;
-  max-height: 100%;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .ai-chat-preview-empty {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   height: 100%;
   color: #a1a1aa;
+  pointer-events: none;
 }
 
 .ai-chat-preview-empty p {
