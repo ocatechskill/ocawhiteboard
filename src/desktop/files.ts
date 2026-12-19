@@ -85,7 +85,7 @@ export async function writeTextFile(path: string, data: string): Promise<void> {
   await nl().filesystem.writeFile(path, data);
 }
 
-export async function chooseExportPath(suggestedName: string, extension: "png" | "svg" | "pdf"): Promise<string | null> {
+export async function chooseExportPath(suggestedName: string, extension: "png" | "svg" | "pdf" | "pptx"): Promise<string | null> {
   const path = await nl().os.showSaveDialog("Export drawing", {
     defaultPath: suggestedName,
     filters: [{ name: extension.toUpperCase(), extensions: [extension] }],

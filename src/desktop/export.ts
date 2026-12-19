@@ -1,5 +1,19 @@
 import { exportToBlob, exportToSvg } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { ExcalidrawFrameElement } from "@excalidraw/excalidraw/element/types";
+
+// Use a simpler element type to avoid complex Ordered/NonDeleted type issues
+type ExcalidrawElement = {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  isDeleted?: boolean;
+  name?: string | null;
+  [key: string]: unknown;
+};
 
 export async function createPng(api: ExcalidrawImperativeAPI): Promise<Blob> {
   return exportToBlob({
@@ -39,5 +53,126 @@ export async function createPdf(api: ExcalidrawImperativeAPI): Promise<Blob> {
   });
   doc.addImage(dataUrl, "PNG", 0, 0, page.width, page.height);
   return doc.output("blob");
+}
+
+/** Get all frames from the scene, sorted by their position (top-left to bottom-right). */
+function getFrames(api: ExcalidrawImperativeAPI): ExcalidrawFrameElement[] {
+  const elements = api.getSceneElements() as unknown as ExcalidrawElement[];
+  const frames = elements.filter((el): el is ExcalidrawFrameElement => el.type === "frame");
+  // Sort frames by Y then X for top-to-bottom, left-to-right order
+  return frames.sort((a, b) => {
+    const dy = a.y - b.y;
+    if (Math.abs(dy) > 10) return dy; // rows separated by ~10px
+    return a.x - b.x;
+  });
+}
+
+/** Translate elements so that the given bounds' top-left becomes (0,0). */
+function translateElements(
+  elements: readonly ExcalidrawElement[],
+  bounds: { x: number; y: number }
+): ExcalidrawElement[] {
+  return elements.map((el) => ({
+    ...el,
+    x: el.x - bounds.x,
+    y: el.y - bounds.y,
+  }));
+}
+
+/** Export as PPTX - one slide per frame, or single slide if no frames. */
+export async function createPptx(api: ExcalidrawImperativeAPI): Promise<Blob> {
+  const { default: PptxGenJS } = await import("pptxgenjs");
+  const pres = new PptxGenJS();
+
+  const frames = getFrames(api);
+  const elements = api.getSceneElements() as unknown as ExcalidrawElement[];
+  const appState = api.getAppState();
+  const files = api.getFiles();
+
+  // If no frames, export entire canvas as one slide
+  const framesToExport = frames.length > 0 ? frames : [null];
+
+  for (const frame of framesToExport) {
+    const slide = pres.addSlide();
+
+    // Calculate export bounds and elements
+    let exportElements: ExcalidrawElement[];
+
+    if (frame) {
+      // Export frame contents - get elements inside the frame
+      const frameElements = elements.filter((el) => {
+        if (el.type === "frame" || el.isDeleted) return false;
+        return (
+          el.x >= frame.x &&
+          el.y >= frame.y &&
+          el.x + (el.width ?? 0) <= frame.x + frame.width &&
+          el.y + (el.height ?? 0) <= frame.y + frame.height
+        );
+      });
+      exportElements = translateElements(frameElements, { x: frame.x, y: frame.y });
+    } else {
+      const nonFrameElements = elements.filter((el) => el.type !== "frame" && !el.isDeleted);
+      exportElements = nonFrameElements;
+      if (nonFrameElements.length > 0) {
+        const minX = Math.min(...nonFrameElements.map((el) => el.x));
+        const minY = Math.min(...nonFrameElements.map((el) => el.y));
+        exportElements = translateElements(nonFrameElements, { x: minX, y: minY });
+      } else {
+        exportElements = [];
+      }
+    }
+
+    // Export frame/content as PNG
+    const pngBlob = await exportToBlob({
+      elements: exportElements as any,
+      appState: {
+        ...appState,
+        viewBackgroundColor: appState.viewBackgroundColor ?? "#ffffff",
+        exportBackground: true,
+        exportScale: 2, // Higher resolution for PPTX
+        exportWithDarkMode: false, // Force light background for presentation
+      },
+      files,
+      mimeType: "image/png",
+      quality: 1,
+    });
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(pngBlob);
+    });
+
+    // Calculate slide dimensions (16:9 default)
+    const slideWidth = 13.333; // inches
+    const slideHeight = 7.5; // inches
+
+    // Add image to slide, centered
+    slide.addImage({
+      data: dataUrl,
+      x: 0,
+      y: 0,
+      w: slideWidth,
+      h: slideHeight,
+      sizing: { type: "contain", w: slideWidth, h: slideHeight },
+    });
+
+    // Add frame name as slide title if available
+    if (frame?.name) {
+      slide.addText(frame.name, {
+        x: 0.5,
+        y: 0.2,
+        w: slideWidth - 1,
+        h: 0.5,
+        fontSize: 24,
+        bold: true,
+        color: "333333",
+        align: "center",
+      });
+    }
+  }
+
+  return pres.write({ outputType: "blob" }) as Promise<Blob>;
 }
 

@@ -5,7 +5,7 @@ import "@excalidraw/excalidraw/index.css";
 import { exitApp, setCloseHandler } from "./desktop/close";
 import { aboutText, shortcutsText } from "./desktop/dialogs";
 import { getAppVersion, isDesktop, nl, openExternal, setWindowTitle } from "./desktop/env";
-import { createPdf, createPng, createSvg } from "./desktop/export";
+import { createPdf, createPng, createPptx, createSvg } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
 import {
   chooseExportPath,
@@ -869,6 +869,22 @@ Download and install it now, or open the release page?`,
     }
   }, [api, fileName]);
 
+  const handleExportPptx = useCallback(async () => {
+    try {
+      const blob = await createPptx(api());
+      if (!isDesktop()) {
+        downloadBlob(blob, `${fileName}.pptx`);
+        return;
+      }
+      const path = await chooseExportPath(`${fileName}.pptx`, "pptx");
+      if (!path) return;
+      await writeBinaryFile(path, await blob.arrayBuffer());
+      setMessage("Exported PPTX");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export PPTX.");
+    }
+  }, [api, fileName]);
+
   const handleCopyImage = useCallback(async () => {
     try {
       const blob = await exportPng();
@@ -1009,6 +1025,9 @@ Download and install it now, or open the release page?`,
         case "export-pdf":
           void handleExportPdf();
           break;
+        case "export-pptx":
+          void handleExportPptx();
+          break;
         case "copy-image":
           void handleCopyImage();
           break;
@@ -1084,6 +1103,7 @@ Download and install it now, or open the release page?`,
       handleExportLibrary,
       handleImportLibrary,
       handleExportPng,
+      handleExportPptx,
       handleExportSvg,
       handleExportPdf,
       handleNew,
@@ -1122,6 +1142,7 @@ Download and install it now, or open the release page?`,
     { id: "export-png", label: "Export PNG...", keywords: "image picture download png" },
     { id: "export-svg", label: "Export SVG...", keywords: "vector image download svg" },
     { id: "export-pdf", label: "Export PDF...", keywords: "document print pdf download" },
+    { id: "export-pptx", label: "Export PPTX...", keywords: "presentation powerpoint slides download" },
     { id: "copy-image", label: "Copy as image", shortcut: "Ctrl+Shift+C", keywords: "clipboard png copy" },
     { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
     { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
