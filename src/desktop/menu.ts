@@ -39,7 +39,8 @@ export type MenuAction =
   | "toggle-frame-thumbnails"
   | "timer"
   | "voting"
-  | "code-block";
+  | "code-block"
+  | "template-gallery";
 
 export type MenuItem = {
   id?: string;
