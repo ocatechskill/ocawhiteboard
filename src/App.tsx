@@ -2,10 +2,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Excalidraw, getSceneVersion, restore, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI, LibraryItem } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
+
+type FrameElement = {
+  id: string;
+  type: "frame";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  name?: string | null;
+  [key: string]: unknown;
+};
 import { exitApp, setCloseHandler } from "./desktop/close";
 import { aboutText, shortcutsText } from "./desktop/dialogs";
 import { getAppVersion, isDesktop, nl, openExternal, setWindowTitle } from "./desktop/env";
-import { createPdf, createPng, createPptx, createSvg } from "./desktop/export";
+import { createPdf, createPng, createPptx, createSvg, createPdfFromFrames, createPptxFromFrames, generateFrameThumbnail } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
 import {
   chooseExportPath,
@@ -59,6 +70,8 @@ import { BrandWelcome } from "./ui/BrandWelcome";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { loadSettings, normalizeSettings, readSettings, saveSettings, type Settings } from "./desktop/settings";
 import { AIDiagramChatPanel } from "./ui/AIDiagramChatPanel";
+import { PresentationMode } from "./ui/PresentationMode";
+import { FrameThumbnailsSidebar } from "./ui/FrameThumbnailsSidebar";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -123,6 +136,10 @@ export default function App() {
   const [diagramInitialTab, setDiagramInitialTab] = useState<"ai" | "mermaid">("ai");
   const [, setClosedTabs] = useState<Doc[]>([]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [presentationMode, setPresentationMode] = useState(false);
+  const [frameThumbnailsOpen, setFrameThumbnailsOpen] = useState(true);
+  const [speakerNotes, setSpeakerNotes] = useState<Record<string, string>>({});
+  const [thumbnailCache, setThumbnailCache] = useState<Map<string, string>>(new Map());
   const updateAbortRef = useRef<AbortController | null>(null);
 
   const docsRef = useRef<Doc[]>(docs);
@@ -176,6 +193,30 @@ export default function App() {
   const fileName = activeDoc?.name ?? UNTITLED;
   const filePath = activeDoc?.path ?? null;
   const dirty = activeDoc?.dirty ?? false;
+
+  // Frame helpers
+  const getFrames = useCallback((): FrameElement[] => {
+    const instance = apiRef.current;
+    if (!instance) return [];
+    const elements = instance.getSceneElements() as any[];
+    const frames = elements.filter((el: any): el is FrameElement => el.type === "frame");
+    return frames.sort((a, b) => {
+      const dy = a.y - b.y;
+      if (Math.abs(dy) > 10) return dy;
+      return a.x - b.x;
+    });
+  }, []);
+
+  const [activeFrameIndex, setActiveFrameIndex] = useState(0);
+  const frames = getFrames();
+  const currentFrame = frames[activeFrameIndex >= 0 && activeFrameIndex < frames.length ? activeFrameIndex : 0];
+
+  // Update active frame index when frames change
+  useEffect(() => {
+    if (activeFrameIndex >= frames.length) {
+      setActiveFrameIndex(Math.max(0, frames.length - 1));
+    }
+  }, [frames.length, activeFrameIndex]);
 
   useEffect(() => {
     void setWindowTitle(`${dirty ? "• " : ""}${fileName} — ${APP_NAME}`);
@@ -885,6 +926,192 @@ Download and install it now, or open the release page?`,
     }
   }, [api, fileName]);
 
+  const handleExportPdfFrames = useCallback(async () => {
+    try {
+      const blob = await createPdfFromFrames(api(), { includeSpeakerNotes: true, pageNumbers: true });
+      if (!isDesktop()) {
+        downloadBlob(blob, `${fileName}-frames.pdf`);
+        return;
+      }
+      const path = await chooseExportPath(`${fileName}-frames.pdf`, "pdf");
+      if (!path) return;
+      await writeBinaryFile(path, await blob.arrayBuffer());
+      setMessage("Exported frames as PDF");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export frames as PDF.");
+    }
+  }, [api, fileName]);
+
+  const handleExportPptxFrames = useCallback(async () => {
+    try {
+      const blob = await createPptxFromFrames(api(), { includeSpeakerNotes: true, pageNumbers: true });
+      if (!isDesktop()) {
+        downloadBlob(blob, `${fileName}-frames.pptx`);
+        return;
+      }
+      const path = await chooseExportPath(`${fileName}-frames.pptx`, "pptx");
+      if (!path) return;
+      await writeBinaryFile(path, await blob.arrayBuffer());
+      setMessage("Exported frames as PPTX");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export frames as PPTX.");
+    }
+  }, [api, fileName]);
+
+  const handlePresentationMode = useCallback(() => {
+    setPresentationMode(true);
+  }, []);
+
+  const handleExitPresentationMode = useCallback(() => {
+    setPresentationMode(false);
+  }, []);
+
+  const handleNextFrame = useCallback(() => {
+    const instance = apiRef.current;
+    if (!instance) return;
+    const allFrames = getFrames();
+    if (allFrames.length === 0) return;
+    const nextIndex = Math.min(activeFrameIndex + 1, allFrames.length - 1);
+    setActiveFrameIndex(nextIndex);
+    instance.scrollToContent([allFrames[nextIndex] as any], { animate: true });
+  }, [getFrames, activeFrameIndex]);
+
+  const handlePrevFrame = useCallback(() => {
+    const instance = apiRef.current;
+    if (!instance) return;
+    const allFrames = getFrames();
+    if (allFrames.length === 0) return;
+    const prevIndex = Math.max(activeFrameIndex - 1, 0);
+    setActiveFrameIndex(prevIndex);
+    instance.scrollToContent([allFrames[prevIndex] as any], { animate: true });
+  }, [getFrames, activeFrameIndex]);
+
+  const handleToggleLaser = useCallback(() => {
+    const instance = apiRef.current;
+    if (!instance) return;
+    // Toggle laser pointer by setting the active tool
+    const currentTool = instance.getAppState().activeTool?.type;
+    if (currentTool === "laser") {
+      instance.setActiveTool({ type: "selection" });
+    } else {
+      instance.setActiveTool({ type: "laser" });
+    }
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (!isDesktop()) return;
+    const doc = document.documentElement;
+    if (!document.fullscreenElement) {
+      doc.requestFullscreen().catch(() => undefined);
+    } else {
+      document.exitFullscreen().catch(() => undefined);
+    }
+  }, []);
+
+  const handleGenerateThumbnail = useCallback(async (frame: FrameElement) => {
+    try {
+      const dataUrl = await generateFrameThumbnail(api(), frame as any);
+      setThumbnailCache((prev) => new Map(prev).set(frame.id, dataUrl));
+      return dataUrl;
+    } catch {
+      return "";
+    }
+  }, []);
+
+  const handleSelectFrame = useCallback((index: number) => {
+    const instance = apiRef.current;
+    if (!instance || index < 0 || index >= frames.length) return;
+    setActiveFrameIndex(index);
+    instance.scrollToContent([frames[index] as any], { animate: true });
+  }, [frames]);
+
+  const handleReorderFrames = useCallback((newFrames: FrameElement[]) => {
+    // Frames are reordered by updating their positions
+    // This is a simplified version - in practice you'd need to update the scene
+    const instance = apiRef.current;
+    if (!instance) return;
+    const elements = instance.getSceneElements() as any[];
+    const updatedElements = elements.map((el) => {
+      const newFrame = newFrames.find((f) => f.id === el.id);
+      if (newFrame && el.type === "frame") {
+        return { ...el, x: newFrame.x, y: newFrame.y };
+      }
+      return el;
+    });
+    instance.updateScene({ elements: updatedElements });
+  }, []);
+
+  const handleAddFrame = useCallback(() => {
+    const instance = apiRef.current;
+    if (!instance) return;
+    const elements = instance.getSceneElements() as any[];
+    const maxY = elements.reduce((max, el) => Math.max(max, el.y + (el.height ?? 0)), 0);
+    const newFrame = {
+      id: `frame-${Date.now()}`,
+      type: "frame",
+      x: 100,
+      y: maxY + 100,
+      width: 800,
+      height: 600,
+      name: `Slide ${frames.length + 1}`,
+      isDeleted: false,
+      strokeColor: "#000000",
+      backgroundColor: "transparent",
+      fillStyle: "solid",
+      strokeWidth: 2,
+      strokeStyle: "solid",
+      roughness: 1,
+      opacity: 100,
+      roundness: null,
+      seed: Date.now(),
+      version: 1,
+      versionNonce: Date.now().toString(),
+      groupIds: [],
+      boundElements: [],
+      updated: Date.now(),
+      link: null,
+      locked: false,
+    };
+    instance.updateScene({ elements: [...elements, newFrame] });
+  }, [frames.length]);
+
+  const handleDeleteFrame = useCallback((index: number) => {
+    if (frames.length <= 1) return;
+    const instance = apiRef.current;
+    if (!instance) return;
+    const frameId = frames[index].id;
+    const elements = (instance.getSceneElements() as any[]).filter((el) => el.id !== frameId);
+    instance.updateScene({ elements });
+  }, [frames]);
+
+  const handleDuplicateFrame = useCallback((index: number) => {
+    const instance = apiRef.current;
+    if (!instance) return;
+    const frame = frames[index];
+    const elements = instance.getSceneElements() as any[];
+    const newFrame = {
+      ...frame,
+      id: `frame-${Date.now()}`,
+      x: frame.x + 50,
+      y: frame.y + 50,
+      name: frame.name ? `${frame.name} (copy)` : `Slide ${frames.length + 1}`,
+      seed: Date.now(),
+      versionNonce: Date.now().toString(),
+      updated: Date.now(),
+    };
+    instance.updateScene({ elements: [...elements, newFrame] });
+  }, [frames]);
+
+  const handleRenameFrame = useCallback((index: number, name: string) => {
+    const instance = apiRef.current;
+    if (!instance) return;
+    const frameId = frames[index].id;
+    const elements = (instance.getSceneElements() as any[]).map((el) =>
+      el.id === frameId ? { ...el, name } : el
+    );
+    instance.updateScene({ elements });
+  }, [frames]);
+
   const handleCopyImage = useCallback(async () => {
     try {
       const blob = await exportPng();
@@ -1028,6 +1255,21 @@ Download and install it now, or open the release page?`,
         case "export-pptx":
           void handleExportPptx();
           break;
+        case "export-pdf-frames":
+          void handleExportPdfFrames();
+          break;
+        case "export-pptx-frames":
+          void handleExportPptxFrames();
+          break;
+        case "presentation-mode":
+          void handlePresentationMode();
+          break;
+        case "frame-thumbnails":
+          setFrameThumbnailsOpen(true);
+          break;
+        case "toggle-frame-thumbnails":
+          setFrameThumbnailsOpen((open) => !open);
+          break;
         case "copy-image":
           void handleCopyImage();
           break;
@@ -1104,8 +1346,11 @@ Download and install it now, or open the release page?`,
       handleImportLibrary,
       handleExportPng,
       handleExportPptx,
+      handleExportPptxFrames,
+      handleExportPdfFrames,
       handleExportSvg,
       handleExportPdf,
+      handlePresentationMode,
       handleNew,
       handleOpen,
       handleSave,
@@ -1143,6 +1388,10 @@ Download and install it now, or open the release page?`,
     { id: "export-svg", label: "Export SVG...", keywords: "vector image download svg" },
     { id: "export-pdf", label: "Export PDF...", keywords: "document print pdf download" },
     { id: "export-pptx", label: "Export PPTX...", keywords: "presentation powerpoint slides download" },
+    { id: "export-pdf-frames", label: "Export Frames as PDF...", keywords: "document print pdf frames slides download" },
+    { id: "export-pptx-frames", label: "Export Frames as PPTX...", keywords: "presentation powerpoint frames slides download" },
+    { id: "presentation-mode", label: "Presentation Mode", shortcut: "F5", keywords: "present slideshow fullscreen" },
+    { id: "frame-thumbnails", label: "Frame Thumbnails", shortcut: "F6", keywords: "slides sorter sidebar frames" },
     { id: "copy-image", label: "Copy as image", shortcut: "Ctrl+Shift+C", keywords: "clipboard png copy" },
     { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
     { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
@@ -1598,6 +1847,38 @@ Download and install it now, or open the release page?`,
             Cancel
           </button>
         </div>
+      ) : null}
+      {presentationMode ? (
+        <PresentationMode
+          api={api}
+          onClose={handleExitPresentationMode}
+          onNextFrame={handleNextFrame}
+          onPrevFrame={handlePrevFrame}
+          onToggleLaser={handleToggleLaser}
+          frames={frames}
+          activeFrameIndex={activeFrameIndex >= 0 ? activeFrameIndex : 0}
+          speakerNotes={speakerNotes[currentFrame?.id] || ""}
+          onSpeakerNotesChange={(notes) => setSpeakerNotes((prev) => ({ ...prev, [currentFrame?.id]: notes }))}
+          isFullscreen={document.fullscreenElement !== null}
+          onToggleFullscreen={handleToggleFullscreen}
+        />
+      ) : null}
+      {frameThumbnailsOpen && frames.length > 0 ? (
+        <FrameThumbnailsSidebar
+          api={api}
+          frames={frames}
+          activeFrameIndex={activeFrameIndex >= 0 ? activeFrameIndex : 0}
+          onSelectFrame={handleSelectFrame}
+          onReorderFrames={handleReorderFrames}
+          onAddFrame={handleAddFrame}
+          onDeleteFrame={handleDeleteFrame}
+          onDuplicateFrame={handleDuplicateFrame}
+          onRenameFrame={handleRenameFrame}
+          isCollapsed={false}
+          onToggleCollapse={() => setFrameThumbnailsOpen(false)}
+          thumbnailCache={thumbnailCache}
+          onGenerateThumbnail={handleGenerateThumbnail}
+        />
       ) : null}
       <ResizeHandles />
     </div>

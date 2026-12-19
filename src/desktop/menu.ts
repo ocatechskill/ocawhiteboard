@@ -11,6 +11,8 @@ export type MenuAction =
   | "export-svg"
   | "export-pdf"
   | "export-pptx"
+  | "export-pdf-frames"
+  | "export-pptx-frames"
   | "copy-image"
   | "library-import"
   | "library-export"
@@ -31,7 +33,10 @@ export type MenuAction =
   | "close-all"
   | "reopen-tab"
   | "commands"
-  | "settings";
+  | "settings"
+  | "presentation-mode"
+  | "frame-thumbnails"
+  | "toggle-frame-thumbnails";
 
 export type MenuItem = {
   id?: string;
@@ -101,6 +106,10 @@ export function buildMenu(context: MenuContext): MenuItem[] {
         { id: "theme-system", text: "Theme: System", isChecked: context.theme === "system" },
         { id: "theme-light", text: "Theme: Light", isChecked: context.theme === "light" },
         { id: "theme-dark", text: "Theme: Dark", isChecked: context.theme === "dark" },
+        { text: "-" },
+        { id: "presentation-mode", text: "Presentation Mode", shortcut: "F5" },
+        { id: "frame-thumbnails", text: "Frame Thumbnails", shortcut: "F6" },
+        { id: "toggle-frame-thumbnails", text: "Toggle Frame Thumbnails" },
       ],
     },
     {

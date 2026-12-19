@@ -15,6 +15,12 @@ type ExcalidrawElement = {
   [key: string]: unknown;
 };
 
+export type FrameRangeOptions = {
+  frameIds?: string[]; // If provided, only export these frames
+  includeSpeakerNotes?: boolean;
+  pageNumbers?: boolean;
+};
+
 export async function createPng(api: ExcalidrawImperativeAPI): Promise<Blob> {
   return exportToBlob({
     elements: api.getSceneElements(),
@@ -170,6 +176,265 @@ export async function createPptx(api: ExcalidrawImperativeAPI): Promise<Blob> {
         color: "333333",
         align: "center",
       });
+    }
+  }
+
+  return pres.write({ outputType: "blob" }) as Promise<Blob>;
+}
+
+/** Generate a thumbnail for a frame (small PNG data URL). */
+export async function generateFrameThumbnail(
+  api: ExcalidrawImperativeAPI,
+  frame: ExcalidrawFrameElement,
+  size = 200
+): Promise<string> {
+  const elements = api.getSceneElements() as unknown as ExcalidrawElement[];
+  const appState = api.getAppState();
+  const files = api.getFiles();
+
+  // Get elements inside the frame
+  const frameElements = elements.filter((el) => {
+    if (el.type === "frame" || el.isDeleted) return false;
+    return (
+      el.x >= frame.x &&
+      el.y >= frame.y &&
+      el.x + (el.width ?? 0) <= frame.x + frame.width &&
+      el.y + (el.height ?? 0) <= frame.y + frame.height
+    );
+  });
+
+  const translated = translateElements(frameElements, { x: frame.x, y: frame.y });
+
+  // Calculate scale to fit thumbnail size
+  const frameAspect = frame.width / frame.height;
+  const exportWidth = frameAspect >= 1 ? size : Math.round(size * frameAspect);
+  const exportHeight = frameAspect >= 1 ? Math.round(size / frameAspect) : size;
+
+  const pngBlob = await exportToBlob({
+    elements: translated as any,
+    appState: {
+      ...appState,
+      viewBackgroundColor: appState.viewBackgroundColor ?? "#ffffff",
+      exportBackground: true,
+      exportScale: Math.max(exportWidth, exportHeight) / Math.max(frame.width, frame.height),
+      exportWithDarkMode: false,
+    },
+    files,
+    mimeType: "image/png",
+    quality: 0.8,
+  });
+
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(pngBlob);
+  });
+}
+
+/** Export selected frames as PDF with page numbers and optional speaker notes. */
+export async function createPdfFromFrames(
+  api: ExcalidrawImperativeAPI,
+  options: FrameRangeOptions = {}
+): Promise<Blob> {
+  const { jsPDF } = await import("jspdf");
+  const frames = getFrames(api);
+  const targetFrames = options.frameIds
+    ? frames.filter((f) => options.frameIds!.includes(f.id))
+    : frames;
+
+  if (targetFrames.length === 0) {
+    // Fallback to full canvas export
+    return createPdf(api);
+  }
+
+  const firstFrame = targetFrames[0];
+  const elements = api.getSceneElements() as unknown as ExcalidrawElement[];
+  const appState = api.getAppState();
+  const files = api.getFiles();
+
+  // Get dimensions from first frame
+  const frameElements = elements.filter((el) => {
+    if (el.type === "frame" || el.isDeleted) return false;
+    return (
+      el.x >= firstFrame.x &&
+      el.y >= firstFrame.y &&
+      el.x + (el.width ?? 0) <= firstFrame.x + firstFrame.width &&
+      el.y + (el.height ?? 0) <= firstFrame.y + firstFrame.height
+    );
+  });
+  const translated = translateElements(frameElements, { x: firstFrame.x, y: firstFrame.y });
+  const testPng = await exportToBlob({
+    elements: translated as any,
+    appState: { ...appState, exportBackground: true, exportWithDarkMode: false },
+    files,
+    mimeType: "image/png",
+    quality: 1,
+  });
+  const bitmap = await createImageBitmap(testPng);
+  const page = pdfPageSize(bitmap.width, bitmap.height);
+
+  const doc = new jsPDF({ unit: "mm", format: [page.width, page.height], orientation: page.orientation });
+
+  for (let i = 0; i < targetFrames.length; i++) {
+    if (i > 0) doc.addPage();
+
+    const frame = targetFrames[i];
+    const frameEls = elements.filter((el) => {
+      if (el.type === "frame" || el.isDeleted) return false;
+      return (
+        el.x >= frame.x &&
+        el.y >= frame.y &&
+        el.x + (el.width ?? 0) <= frame.x + frame.width &&
+        el.y + (el.height ?? 0) <= frame.y + frame.height
+      );
+    });
+    const frameTranslated = translateElements(frameEls, { x: frame.x, y: frame.y });
+
+    const pngBlob = await exportToBlob({
+      elements: frameTranslated as any,
+      appState: {
+        ...appState,
+        viewBackgroundColor: appState.viewBackgroundColor ?? "#ffffff",
+        exportBackground: true,
+        exportScale: 2,
+        exportWithDarkMode: false,
+      },
+      files,
+      mimeType: "image/png",
+      quality: 1,
+    });
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(pngBlob);
+    });
+
+    doc.addImage(dataUrl, "PNG", 0, 0, page.width, page.height);
+
+    // Page number
+    if (options.pageNumbers) {
+      doc.setFontSize(8);
+      doc.setTextColor(128);
+      doc.text(`${i + 1} / ${targetFrames.length}`, page.width - 15, page.height - 5, { align: "right" });
+    }
+
+    // Speaker notes (on a separate page or as text)
+    if (options.includeSpeakerNotes && frame.customData?.speakerNotes) {
+      doc.addPage();
+      doc.setFontSize(12);
+      doc.setTextColor(0);
+      doc.text("Speaker Notes", 10, 15);
+      doc.setFontSize(10);
+      const lines = doc.splitTextToSize(frame.customData.speakerNotes, page.width - 20);
+      doc.text(lines, 10, 25);
+    }
+  }
+
+  return doc.output("blob");
+}
+
+/** Export selected frames as PPTX with page numbers and optional speaker notes. */
+export async function createPptxFromFrames(
+  api: ExcalidrawImperativeAPI,
+  options: FrameRangeOptions = {}
+): Promise<Blob> {
+  const { default: PptxGenJS } = await import("pptxgenjs");
+  const pres = new PptxGenJS();
+
+  const frames = getFrames(api);
+  const targetFrames = options.frameIds
+    ? frames.filter((f) => options.frameIds!.includes(f.id))
+    : frames;
+
+  if (targetFrames.length === 0) {
+    return createPptx(api);
+  }
+
+  const elements = api.getSceneElements() as unknown as ExcalidrawElement[];
+  const appState = api.getAppState();
+  const files = api.getFiles();
+
+  const slideWidth = 13.333; // inches
+  const slideHeight = 7.5; // inches
+
+  for (let i = 0; i < targetFrames.length; i++) {
+    const frame = targetFrames[i];
+    const slide = pres.addSlide();
+
+    const frameEls = elements.filter((el) => {
+      if (el.type === "frame" || el.isDeleted) return false;
+      return (
+        el.x >= frame.x &&
+        el.y >= frame.y &&
+        el.x + (el.width ?? 0) <= frame.x + frame.width &&
+        el.y + (el.height ?? 0) <= frame.y + frame.height
+      );
+    });
+    const frameTranslated = translateElements(frameEls, { x: frame.x, y: frame.y });
+
+    const pngBlob = await exportToBlob({
+      elements: frameTranslated as any,
+      appState: {
+        ...appState,
+        viewBackgroundColor: appState.viewBackgroundColor ?? "#ffffff",
+        exportBackground: true,
+        exportScale: 2,
+        exportWithDarkMode: false,
+      },
+      files,
+      mimeType: "image/png",
+      quality: 1,
+    });
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(pngBlob);
+    });
+
+    slide.addImage({
+      data: dataUrl,
+      x: 0,
+      y: 0,
+      w: slideWidth,
+      h: slideHeight,
+      sizing: { type: "contain", w: slideWidth, h: slideHeight },
+    });
+
+    // Frame name as title
+    if (frame.name) {
+      slide.addText(frame.name, {
+        x: 0.5,
+        y: 0.2,
+        w: slideWidth - 1,
+        h: 0.5,
+        fontSize: 24,
+        bold: true,
+        color: "333333",
+        align: "center",
+      });
+    }
+
+    // Page number
+    if (options.pageNumbers) {
+      slide.addText(`${i + 1} / ${targetFrames.length}`, {
+        x: slideWidth - 1.5,
+        y: slideHeight - 0.5,
+        w: 1,
+        h: 0.3,
+        fontSize: 10,
+        color: "888888",
+        align: "right",
+      });
+    }
+
+    // Speaker notes
+    if (options.includeSpeakerNotes && frame.customData?.speakerNotes) {
+      slide.addNotes(frame.customData.speakerNotes);
     }
   }
 
