@@ -36,7 +36,10 @@ export type MenuAction =
   | "settings"
   | "presentation-mode"
   | "frame-thumbnails"
-  | "toggle-frame-thumbnails";
+  | "toggle-frame-thumbnails"
+  | "timer"
+  | "voting"
+  | "code-block";
 
 export type MenuItem = {
   id?: string;
@@ -110,6 +113,10 @@ export function buildMenu(context: MenuContext): MenuItem[] {
         { id: "presentation-mode", text: "Presentation Mode", shortcut: "F5" },
         { id: "frame-thumbnails", text: "Frame Thumbnails", shortcut: "F6" },
         { id: "toggle-frame-thumbnails", text: "Toggle Frame Thumbnails" },
+        { text: "-" },
+        { id: "timer", text: "Timer", shortcut: "F7" },
+        { id: "voting", text: "Voting / Polling", shortcut: "F8" },
+        { id: "code-block", text: "Code Block", shortcut: "F9" },
       ],
     },
     {

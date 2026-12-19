@@ -72,6 +72,9 @@ import { loadSettings, normalizeSettings, readSettings, saveSettings, type Setti
 import { AIDiagramChatPanel } from "./ui/AIDiagramChatPanel";
 import { PresentationMode } from "./ui/PresentationMode";
 import { FrameThumbnailsSidebar } from "./ui/FrameThumbnailsSidebar";
+import { TimerWidget } from "./ui/TimerWidget";
+import { VotingWidget } from "./ui/VotingWidget";
+import { CodeBlock } from "./ui/CodeBlock";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -138,6 +141,9 @@ export default function App() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [presentationMode, setPresentationMode] = useState(false);
   const [frameThumbnailsOpen, setFrameThumbnailsOpen] = useState(true);
+  const [timerOpen, setTimerOpen] = useState(false);
+  const [votingOpen, setVotingOpen] = useState(false);
+  const [codeBlockOpen, setCodeBlockOpen] = useState(false);
   const [speakerNotes, setSpeakerNotes] = useState<Record<string, string>>({});
   const [thumbnailCache, setThumbnailCache] = useState<Map<string, string>>(new Map());
   const updateAbortRef = useRef<AbortController | null>(null);
@@ -1112,6 +1118,33 @@ Download and install it now, or open the release page?`,
     instance.updateScene({ elements });
   }, [frames]);
 
+  // Timer widget handlers
+  const handleTimer = useCallback(() => {
+    setTimerOpen(true);
+  }, []);
+
+  const handleTimerClose = useCallback(() => {
+    setTimerOpen(false);
+  }, []);
+
+  // Voting widget handlers
+  const handleVoting = useCallback(() => {
+    setVotingOpen(true);
+  }, []);
+
+  const handleVotingClose = useCallback(() => {
+    setVotingOpen(false);
+  }, []);
+
+  // Code Block widget handlers
+  const handleCodeBlock = useCallback(() => {
+    setCodeBlockOpen(true);
+  }, []);
+
+  const handleCodeBlockClose = useCallback(() => {
+    setCodeBlockOpen(false);
+  }, []);
+
   const handleCopyImage = useCallback(async () => {
     try {
       const blob = await exportPng();
@@ -1270,6 +1303,15 @@ Download and install it now, or open the release page?`,
         case "toggle-frame-thumbnails":
           setFrameThumbnailsOpen((open) => !open);
           break;
+        case "timer":
+          void handleTimer();
+          break;
+        case "voting":
+          void handleVoting();
+          break;
+        case "code-block":
+          void handleCodeBlock();
+          break;
         case "copy-image":
           void handleCopyImage();
           break;
@@ -1351,6 +1393,9 @@ Download and install it now, or open the release page?`,
       handleExportSvg,
       handleExportPdf,
       handlePresentationMode,
+      handleTimer,
+      handleVoting,
+      handleCodeBlock,
       handleNew,
       handleOpen,
       handleSave,
@@ -1392,6 +1437,9 @@ Download and install it now, or open the release page?`,
     { id: "export-pptx-frames", label: "Export Frames as PPTX...", keywords: "presentation powerpoint frames slides download" },
     { id: "presentation-mode", label: "Presentation Mode", shortcut: "F5", keywords: "present slideshow fullscreen" },
     { id: "frame-thumbnails", label: "Frame Thumbnails", shortcut: "F6", keywords: "slides sorter sidebar frames" },
+    { id: "timer", label: "Timer", shortcut: "F7", keywords: "countdown stopwatch timebox" },
+    { id: "voting", label: "Voting / Polling", shortcut: "F8", keywords: "poll vote survey dot voting" },
+    { id: "code-block", label: "Code Block", shortcut: "F9", keywords: "code snippet syntax highlight programming" },
     { id: "copy-image", label: "Copy as image", shortcut: "Ctrl+Shift+C", keywords: "clipboard png copy" },
     { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
     { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
@@ -1878,6 +1926,22 @@ Download and install it now, or open the release page?`,
           onToggleCollapse={() => setFrameThumbnailsOpen(false)}
           thumbnailCache={thumbnailCache}
           onGenerateThumbnail={handleGenerateThumbnail}
+        />
+      ) : null}
+      {timerOpen ? (
+        <TimerWidget
+          onClose={handleTimerClose}
+        />
+      ) : null}
+      {votingOpen ? (
+        <VotingWidget
+          onClose={handleVotingClose}
+        />
+      ) : null}
+      {codeBlockOpen ? (
+        <CodeBlock
+          api={api}
+          onClose={handleCodeBlockClose}
         />
       ) : null}
       <ResizeHandles />
