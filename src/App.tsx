@@ -76,6 +76,8 @@ import { TimerWidget } from "./ui/TimerWidget";
 import { VotingWidget } from "./ui/VotingWidget";
 import { CodeBlock } from "./ui/CodeBlock";
 import { TemplateGallery } from "./ui/TemplateGallery";
+import { PdfImportDialog, type PdfImportResult } from "./ui/PdfImportDialog";
+import { insertPdfPages } from "./desktop/pdfInsert";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -146,6 +148,8 @@ export default function App() {
   const [votingOpen, setVotingOpen] = useState(false);
   const [codeBlockOpen, setCodeBlockOpen] = useState(false);
   const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
+  const [pdfImportOpen, setPdfImportOpen] = useState(false);
+  const [pdfInitialFile, setPdfInitialFile] = useState<{ name: string; bytes: ArrayBuffer } | null>(null);
   const [speakerNotes, setSpeakerNotes] = useState<Record<string, string>>({});
   const [thumbnailCache, setThumbnailCache] = useState<Map<string, string>>(new Map());
   const updateAbortRef = useRef<AbortController | null>(null);
@@ -1156,6 +1160,35 @@ Download and install it now, or open the release page?`,
     setTemplateGalleryOpen(false);
   }, []);
 
+  // PDF import handlers
+  const handleInsertPdf = useCallback(() => {
+    setPdfInitialFile(null);
+    setPdfImportOpen(true);
+  }, []);
+
+  const handlePdfImported = useCallback(
+    (result: PdfImportResult) => {
+      try {
+        const count = insertPdfPages(
+          api(),
+          result.pages,
+          { useFrames: result.useFrames, fileName: result.fileName },
+        );
+        setPdfImportOpen(false);
+        setPdfInitialFile(null);
+        const pagesLabel = count === 1 ? "1 PDF page" : `${count} PDF pages`;
+        setMessage(
+          result.clamped
+            ? `Imported ${pagesLabel} (page limit reached; pick a smaller range for more)`
+            : `Imported ${pagesLabel}`,
+        );
+      } catch {
+        setMessage("The PDF pages could not be added to the canvas.");
+      }
+    },
+    [api],
+  );
+
   const handleCopyImage = useCallback(async () => {
     try {
       const blob = await exportPng();
@@ -1326,6 +1359,9 @@ Download and install it now, or open the release page?`,
         case "template-gallery":
           void handleTemplateGallery();
           break;
+        case "insert-pdf":
+          void handleInsertPdf();
+          break;
         case "copy-image":
           void handleCopyImage();
           break;
@@ -1411,6 +1447,7 @@ Download and install it now, or open the release page?`,
       handleVoting,
       handleCodeBlock,
       handleTemplateGallery,
+      handleInsertPdf,
       handleNew,
       handleOpen,
       handleSave,
@@ -1459,6 +1496,7 @@ Download and install it now, or open the release page?`,
     { id: "copy-image", label: "Copy as image", shortcut: "Ctrl+Shift+C", keywords: "clipboard png copy" },
     { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
     { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
+    { id: "insert-pdf", label: "Insert PDF...", keywords: "pdf document import annotate worksheet scan pages" },
     { id: "mermaid-import", label: "Mermaid to ocawhiteboard", keywords: "mermaid diagram text convert" },
     { id: "check-updates", label: "Check for updates", keywords: "version release newer" },
     { id: "update-install", label: "Download and install update", keywords: "install upgrade download" },
@@ -1576,7 +1614,8 @@ Download and install it now, or open the release page?`,
     })();
   }, [editorReady, sessionRestoreRequested, loadScene, setDocsList]);
 
-  // Drag and drop: open a dropped drawing file (.owb) in a tab.
+  // Drag and drop: open a dropped drawing file (.owb) in a tab, or start the
+  // PDF import dialog for a dropped .pdf.
   useEffect(() => {
     const onDragOver = (event: DragEvent) => {
       if (event.dataTransfer?.types.includes("Files")) {
@@ -1584,21 +1623,36 @@ Download and install it now, or open the release page?`,
       }
     };
     const onDrop = (event: DragEvent) => {
-      const file = Array.from(event.dataTransfer?.files ?? []).find((entry) =>
-        /\.owb$/i.test(entry.name),
-      );
-      if (!file) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void file
-        .text()
-        .then((text) => {
-          openDoc({ path: null, name: file.name, scene: parseScene(text) });
-          setMessage(`Opened ${file.name}`);
-        })
-        .catch((error) => {
-          setMessage(error instanceof Error ? error.message : "Could not open that file.");
-        });
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      const owb = files.find((entry) => /\.owb$/i.test(entry.name));
+      if (owb) {
+        event.preventDefault();
+        event.stopPropagation();
+        void owb
+          .text()
+          .then((text) => {
+            openDoc({ path: null, name: owb.name, scene: parseScene(text) });
+            setMessage(`Opened ${owb.name}`);
+          })
+          .catch((error) => {
+            setMessage(error instanceof Error ? error.message : "Could not open that file.");
+          });
+        return;
+      }
+      const pdf = files.find((entry) => /\.pdf$/i.test(entry.name));
+      if (pdf) {
+        event.preventDefault();
+        event.stopPropagation();
+        void pdf
+          .arrayBuffer()
+          .then((bytes) => {
+            setPdfInitialFile({ name: pdf.name, bytes });
+            setPdfImportOpen(true);
+          })
+          .catch((error) => {
+            setMessage(error instanceof Error ? error.message : "Could not read that PDF.");
+          });
+      }
     };
     window.addEventListener("dragover", onDragOver, true);
     window.addEventListener("drop", onDrop, true);
@@ -1965,6 +2019,16 @@ Download and install it now, or open the release page?`,
           api={api}
           onClose={handleTemplateGalleryClose}
           onNewBlank={handleNew}
+        />
+      ) : null}
+      {pdfImportOpen ? (
+        <PdfImportDialog
+          initialFile={pdfInitialFile}
+          onImport={handlePdfImported}
+          onClose={() => {
+            setPdfImportOpen(false);
+            setPdfInitialFile(null);
+          }}
         />
       ) : null}
       <ResizeHandles />

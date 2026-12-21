@@ -16,6 +16,7 @@ export type MenuAction =
   | "copy-image"
   | "library-import"
   | "library-export"
+  | "insert-pdf"
   | "shortcuts"
   | "shortcut-editor"
   | "ai-diagram"
@@ -88,6 +89,7 @@ export function buildMenu(context: MenuContext): MenuItem[] {
         { text: "-" },
         { id: "library-import", text: "Import library..." },
         { id: "library-export", text: "Export library..." },
+        { id: "insert-pdf", text: "Insert PDF..." },
         { text: "-" },
         { id: "quit", text: "Exit" },
       ],
