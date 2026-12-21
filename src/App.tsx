@@ -16,7 +16,7 @@ type FrameElement = {
 import { exitApp, setCloseHandler } from "./desktop/close";
 import { aboutText, shortcutsText } from "./desktop/dialogs";
 import { getAppVersion, isDesktop, nl, openExternal, setWindowTitle } from "./desktop/env";
-import { createPdf, createPng, createPptx, createSvg, createPdfFromFrames, createPptxFromFrames, generateFrameThumbnail } from "./desktop/export";
+import { createPdf, createPng, createPptx, createSvg, createPdfFromFrames, createPptxFromFrames, createDocxFromFrames, generateFrameThumbnail } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
 import {
   chooseExportPath,
@@ -970,6 +970,22 @@ Download and install it now, or open the release page?`,
     }
   }, [api, fileName]);
 
+  const handleExportDocx = useCallback(async () => {
+    try {
+      const blob = await createDocxFromFrames(api(), { includeSpeakerNotes: true, pageNumbers: true });
+      if (!isDesktop()) {
+        downloadBlob(blob, `${fileName}.docx`);
+        return;
+      }
+      const path = await chooseExportPath(`${fileName}.docx`, "docx");
+      if (!path) return;
+      await writeBinaryFile(path, await blob.arrayBuffer());
+      setMessage("Exported DOCX");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export DOCX.");
+    }
+  }, [api, fileName]);
+
   const handlePresentationMode = useCallback(() => {
     setPresentationMode(true);
   }, []);
@@ -1338,6 +1354,9 @@ Download and install it now, or open the release page?`,
         case "export-pptx-frames":
           void handleExportPptxFrames();
           break;
+        case "export-docx":
+          void handleExportDocx();
+          break;
         case "presentation-mode":
           void handlePresentationMode();
           break;
@@ -1440,6 +1459,7 @@ Download and install it now, or open the release page?`,
       handleExportPptx,
       handleExportPptxFrames,
       handleExportPdfFrames,
+      handleExportDocx,
       handleExportSvg,
       handleExportPdf,
       handlePresentationMode,
@@ -1487,6 +1507,7 @@ Download and install it now, or open the release page?`,
     { id: "export-pptx", label: "Export PPTX...", keywords: "presentation powerpoint slides download" },
     { id: "export-pdf-frames", label: "Export Frames as PDF...", keywords: "document print pdf frames slides download" },
     { id: "export-pptx-frames", label: "Export Frames as PPTX...", keywords: "presentation powerpoint frames slides download" },
+    { id: "export-docx", label: "Export DOCX...", keywords: "word document docx handout lesson pages download" },
     { id: "presentation-mode", label: "Presentation Mode", shortcut: "F5", keywords: "present slideshow fullscreen" },
     { id: "frame-thumbnails", label: "Frame Thumbnails", shortcut: "F6", keywords: "slides sorter sidebar frames" },
     { id: "timer", label: "Timer", shortcut: "F7", keywords: "countdown stopwatch timebox" },

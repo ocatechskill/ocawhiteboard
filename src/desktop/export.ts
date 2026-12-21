@@ -45,6 +45,18 @@ import { pdfPageSize } from "./pdfPage";
 export { pdfPageSize };
 export type { PdfPage } from "./pdfPage";
 
+import {
+  DOCX_CONTENT_HEIGHT_PX,
+  DOCX_CONTENT_WIDTH_PX,
+  DOCX_HEADING_HEIGHT_PX,
+  DOCX_MARGIN_TWIP,
+  DOCX_PAGE_HEIGHT_TWIP,
+  DOCX_PAGE_WIDTH_TWIP,
+  fitImageToBox,
+} from "./docxLayout";
+
+export { fitImageToBox };
+
 export async function createPdf(api: ExcalidrawImperativeAPI): Promise<Blob> {
   const { jsPDF } = await import("jspdf");
   const png = await createPng(api);
@@ -439,5 +451,197 @@ export async function createPptxFromFrames(
   }
 
   return pres.write({ outputType: "blob" }) as Promise<Blob>;
+}
+
+// ---------------------------------------------------------------------------
+// DOCX export
+// ---------------------------------------------------------------------------
+
+/**
+ * Export the whiteboard as a Word document: one landscape page per frame with
+ * the frame name as a Heading 1, the page image fitted below it, and optional
+ * speaker-note pages. Without frames the whole canvas becomes one page.
+ */
+export async function createDocxFromFrames(
+  api: ExcalidrawImperativeAPI,
+  options: FrameRangeOptions = {},
+): Promise<Blob> {
+  const {
+    AlignmentType,
+    Document,
+    Footer,
+    HeadingLevel,
+    ImageRun,
+    PageNumber,
+    PageOrientation,
+    Packer,
+    Paragraph,
+    TextRun,
+  } = await import("docx");
+
+  const frames = getFrames(api);
+  const targetFrames = options.frameIds
+    ? frames.filter((f) => options.frameIds!.includes(f.id))
+    : frames;
+
+  const elements = api.getSceneElements() as unknown as ExcalidrawElement[];
+  const appState = api.getAppState();
+  const files = api.getFiles();
+
+  /** Render one frame, or the whole canvas when frame is null, to a PNG. */
+  const renderToPng = async (frame: ExcalidrawFrameElement | null): Promise<Blob> => {
+    let exportElements: ExcalidrawElement[];
+    if (frame) {
+      const frameElements = elements.filter((el) => {
+        if (el.type === "frame" || el.isDeleted) return false;
+        return (
+          el.x >= frame.x &&
+          el.y >= frame.y &&
+          el.x + (el.width ?? 0) <= frame.x + frame.width &&
+          el.y + (el.height ?? 0) <= frame.y + frame.height
+        );
+      });
+      exportElements = translateElements(frameElements, { x: frame.x, y: frame.y });
+    } else {
+      const nonFrameElements = elements.filter(
+        (el) => el.type !== "frame" && !el.isDeleted,
+      );
+      if (nonFrameElements.length > 0) {
+        const minX = Math.min(...nonFrameElements.map((el) => el.x));
+        const minY = Math.min(...nonFrameElements.map((el) => el.y));
+        exportElements = translateElements(nonFrameElements, { x: minX, y: minY });
+      } else {
+        exportElements = [];
+      }
+    }
+    return exportToBlob({
+      elements: exportElements as any,
+      appState: {
+        ...appState,
+        viewBackgroundColor: appState.viewBackgroundColor ?? "#ffffff",
+        exportBackground: true,
+        exportScale: 2,
+        exportWithDarkMode: false,
+      },
+      files,
+      mimeType: "image/png",
+      quality: 1,
+    });
+  };
+
+  // Without frames, export the whole canvas as a single page.
+  const pagesToExport: (ExcalidrawFrameElement | null)[] =
+    targetFrames.length > 0 ? targetFrames : [null];
+
+  const children: InstanceType<typeof Paragraph>[] = [];
+
+  for (let i = 0; i < pagesToExport.length; i += 1) {
+    const frame = pagesToExport[i];
+    const png = await renderToPng(frame);
+    const bitmap = await createImageBitmap(png);
+    const bytes = await png.arrayBuffer();
+
+    const name = frame?.name?.trim() || "";
+    const notes = options.includeSpeakerNotes
+      ? (frame?.customData?.speakerNotes as string | undefined)
+      : undefined;
+
+    // Reserve heading space so the image stays on the same page.
+    const boxHeight = name
+      ? DOCX_CONTENT_HEIGHT_PX - DOCX_HEADING_HEIGHT_PX
+      : DOCX_CONTENT_HEIGHT_PX;
+    const fit = fitImageToBox(bitmap.width, bitmap.height, DOCX_CONTENT_WIDTH_PX, boxHeight);
+
+    // First paragraph of the page carries the page break (and keepNext on the
+    // heading keeps it glued to the image if Word's styles push them).
+    const pageBreakBefore = i > 0;
+
+    if (name) {
+      children.push(
+        new Paragraph({
+          heading: HeadingLevel.HEADING_1,
+          keepNext: true,
+          pageBreakBefore,
+          children: [new TextRun(name)],
+        }),
+      );
+    }
+
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        pageBreakBefore: !name && pageBreakBefore,
+        children: [
+          new ImageRun({
+            type: "png",
+            data: bytes,
+            transformation: { width: fit.width, height: fit.height },
+            altText: {
+              name: name || "Drawing",
+              description: name
+                ? `Exported page "${name}" from ocawhiteboard`
+                : "Exported drawing from ocawhiteboard",
+            },
+          }),
+        ],
+      }),
+    );
+
+    if (notes && notes.trim()) {
+      children.push(
+        new Paragraph({
+          heading: HeadingLevel.HEADING_2,
+          pageBreakBefore: true,
+          children: [new TextRun("Speaker notes")],
+        }),
+      );
+      for (const line of notes.split(/\r?\n/)) {
+        children.push(new Paragraph({ children: [new TextRun(line)] }));
+      }
+    }
+  }
+
+  const sectionProperties = {
+    page: {
+      size: {
+        orientation: PageOrientation.LANDSCAPE,
+        width: DOCX_PAGE_WIDTH_TWIP,
+        height: DOCX_PAGE_HEIGHT_TWIP,
+      },
+      margin: {
+        top: DOCX_MARGIN_TWIP,
+        right: DOCX_MARGIN_TWIP,
+        bottom: DOCX_MARGIN_TWIP,
+        left: DOCX_MARGIN_TWIP,
+      },
+    },
+  };
+
+  const footers = options.pageNumbers
+    ? {
+        default: new Footer({
+          children: [
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              children: [
+                new TextRun({
+                  children: [PageNumber.CURRENT, " / ", PageNumber.TOTAL_PAGES],
+                  size: 18,
+                  color: "888888",
+                }),
+              ],
+            }),
+          ],
+        }),
+      }
+    : undefined;
+
+  const doc = new Document({
+    creator: "ocawhiteboard",
+    description: "Exported from ocawhiteboard",
+    sections: [{ properties: sectionProperties, footers, children }],
+  });
+
+  return Packer.pack(doc, "blob");
 }
 

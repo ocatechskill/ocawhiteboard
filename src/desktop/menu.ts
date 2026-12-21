@@ -13,6 +13,7 @@ export type MenuAction =
   | "export-pptx"
   | "export-pdf-frames"
   | "export-pptx-frames"
+  | "export-docx"
   | "copy-image"
   | "library-import"
   | "library-export"
@@ -85,6 +86,7 @@ export function buildMenu(context: MenuContext): MenuItem[] {
         { id: "export-svg", text: "Export SVG..." },
         { id: "export-pdf", text: "Export PDF..." },
         { id: "export-pptx", text: "Export PPTX..." },
+        { id: "export-docx", text: "Export DOCX..." },
         { id: "copy-image", text: "Copy as image", shortcut: "Ctrl+Shift+C" },
         { text: "-" },
         { id: "library-import", text: "Import library..." },

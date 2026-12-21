@@ -20,6 +20,7 @@
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
     "dagre-d3-es": "^7.0.14",
+    "docx": "^9.18.0",
     "jspdf": "^4.2.1",
     "mermaid": "^11.17.2",
     "pdfjs-dist": "^6.5.438",
