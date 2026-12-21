@@ -78,6 +78,7 @@ import { CodeBlock } from "./ui/CodeBlock";
 import { TemplateGallery } from "./ui/TemplateGallery";
 import { PdfImportDialog, type PdfImportResult } from "./ui/PdfImportDialog";
 import { insertPdfPages } from "./desktop/pdfInsert";
+import { importDocxBytes, pickDocxFile } from "./desktop/docxImport";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -1205,6 +1206,38 @@ Download and install it now, or open the release page?`,
     [api],
   );
 
+  // DOCX import handler
+  const runDocxImport = useCallback(
+    async (bytes: ArrayBuffer, fileName: string) => {
+      try {
+        setMessage(`Importing ${fileName}…`);
+        const result = await importDocxBytes(bytes, api());
+        const skipped =
+          result.skippedImages > 0
+            ? ` (${result.skippedImages} unsupported ${result.skippedImages === 1 ? "image" : "images"} skipped)`
+            : "";
+        setMessage(
+          `Imported ${fileName} as ${result.count} ${result.count === 1 ? "element" : "elements"}${skipped}`,
+        );
+      } catch (error) {
+        setMessage(
+          error instanceof Error ? error.message : "Could not import that DOCX.",
+        );
+      }
+    },
+    [api],
+  );
+
+  const handleImportDocx = useCallback(async () => {
+    try {
+      const picked = await pickDocxFile();
+      if (!picked) return;
+      await runDocxImport(picked.bytes, picked.name);
+    } catch {
+      setMessage("The DOCX file could not be read.");
+    }
+  }, [runDocxImport]);
+
   const handleCopyImage = useCallback(async () => {
     try {
       const blob = await exportPng();
@@ -1381,6 +1414,9 @@ Download and install it now, or open the release page?`,
         case "insert-pdf":
           void handleInsertPdf();
           break;
+        case "import-docx":
+          void handleImportDocx();
+          break;
         case "copy-image":
           void handleCopyImage();
           break;
@@ -1468,6 +1504,7 @@ Download and install it now, or open the release page?`,
       handleCodeBlock,
       handleTemplateGallery,
       handleInsertPdf,
+      handleImportDocx,
       handleNew,
       handleOpen,
       handleSave,
@@ -1518,6 +1555,7 @@ Download and install it now, or open the release page?`,
     { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
     { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
     { id: "insert-pdf", label: "Insert PDF...", keywords: "pdf document import annotate worksheet scan pages" },
+    { id: "import-docx", label: "Import DOCX...", keywords: "word document docx import lesson plan convert" },
     { id: "mermaid-import", label: "Mermaid to ocawhiteboard", keywords: "mermaid diagram text convert" },
     { id: "check-updates", label: "Check for updates", keywords: "version release newer" },
     { id: "update-install", label: "Download and install update", keywords: "install upgrade download" },
@@ -1673,6 +1711,18 @@ Download and install it now, or open the release page?`,
           .catch((error) => {
             setMessage(error instanceof Error ? error.message : "Could not read that PDF.");
           });
+        return;
+      }
+      const docx = files.find((entry) => /\.docx$/i.test(entry.name));
+      if (docx) {
+        event.preventDefault();
+        event.stopPropagation();
+        void docx
+          .arrayBuffer()
+          .then((bytes) => void runDocxImport(bytes, docx.name))
+          .catch((error) => {
+            setMessage(error instanceof Error ? error.message : "Could not read that DOCX.");
+          });
       }
     };
     window.addEventListener("dragover", onDragOver, true);
@@ -1681,7 +1731,7 @@ Download and install it now, or open the release page?`,
       window.removeEventListener("dragover", onDragOver, true);
       window.removeEventListener("drop", onDrop, true);
     };
-  }, [openDoc]);
+  }, [openDoc, runDocxImport]);
 
   // Autosave: keep a recovery snapshot of all dirty drawings.
   useEffect(() => {
