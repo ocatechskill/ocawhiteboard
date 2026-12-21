@@ -54,6 +54,9 @@ Section "Install"
     WriteRegStr HKCR "Applications\{{BINARY_NAME}}\SupportedTypes" ".owb" ""
     WriteRegStr HKCR "Applications\{{BINARY_NAME}}\SupportedTypes" ".owblib" ""
     WriteRegStr HKCR "Applications\{{BINARY_NAME}}\shell\open\command" "" '"$INSTDIR\{{BINARY_NAME}}" "%1"'
+    ; Explicit friendly name so "Open with" never shows a stale or stock
+    ; Neutralino description, even after an in-place binary upgrade.
+    WriteRegStr HKCR "Applications\{{BINARY_NAME}}" "FriendlyAppName" "{{APP_NAME}}"
 
     ; Tell Windows Explorer that file associations changed
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
