@@ -45,6 +45,10 @@ import { pdfPageSize } from "./pdfPage";
 export { pdfPageSize };
 export type { PdfPage } from "./pdfPage";
 
+import { elementsInFrame } from "./frameElements";
+
+export { elementsInFrame };
+
 import {
   DOCX_CONTENT_HEIGHT_PX,
   DOCX_CONTENT_WIDTH_PX,
@@ -97,6 +101,8 @@ function translateElements(
   }));
 }
 
+
+
 /** Export as PPTX - one slide per frame, or single slide if no frames. */
 export async function createPptx(api: ExcalidrawImperativeAPI): Promise<Blob> {
   const { default: PptxGenJS } = await import("pptxgenjs");
@@ -117,17 +123,10 @@ export async function createPptx(api: ExcalidrawImperativeAPI): Promise<Blob> {
     let exportElements: ExcalidrawElement[];
 
     if (frame) {
-      // Export frame contents - get elements inside the frame
-      const frameElements = elements.filter((el) => {
-        if (el.type === "frame" || el.isDeleted) return false;
-        return (
-          el.x >= frame.x &&
-          el.y >= frame.y &&
-          el.x + (el.width ?? 0) <= frame.x + frame.width &&
-          el.y + (el.height ?? 0) <= frame.y + frame.height
-        );
+      exportElements = translateElements(elementsInFrame(elements, frame), {
+        x: frame.x,
+        y: frame.y,
       });
-      exportElements = translateElements(frameElements, { x: frame.x, y: frame.y });
     } else {
       const nonFrameElements = elements.filter((el) => el.type !== "frame" && !el.isDeleted);
       exportElements = nonFrameElements;
@@ -204,18 +203,10 @@ export async function generateFrameThumbnail(
   const appState = api.getAppState();
   const files = api.getFiles();
 
-  // Get elements inside the frame
-  const frameElements = elements.filter((el) => {
-    if (el.type === "frame" || el.isDeleted) return false;
-    return (
-      el.x >= frame.x &&
-      el.y >= frame.y &&
-      el.x + (el.width ?? 0) <= frame.x + frame.width &&
-      el.y + (el.height ?? 0) <= frame.y + frame.height
-    );
+  const translated = translateElements(elementsInFrame(elements, frame), {
+    x: frame.x,
+    y: frame.y,
   });
-
-  const translated = translateElements(frameElements, { x: frame.x, y: frame.y });
 
   // Calculate scale to fit thumbnail size
   const frameAspect = frame.width / frame.height;
@@ -244,7 +235,8 @@ export async function generateFrameThumbnail(
   });
 }
 
-/** Export selected frames as PDF with page numbers and optional speaker notes. */
+/** Export selected frames as PDF with a bookmark per frame, page numbers
+ *  sized to each frame, and optional speaker notes. */
 export async function createPdfFromFrames(
   api: ExcalidrawImperativeAPI,
   options: FrameRangeOptions = {}
@@ -260,48 +252,19 @@ export async function createPdfFromFrames(
     return createPdf(api);
   }
 
-  const firstFrame = targetFrames[0];
   const elements = api.getSceneElements() as unknown as ExcalidrawElement[];
   const appState = api.getAppState();
   const files = api.getFiles();
 
-  // Get dimensions from first frame
-  const frameElements = elements.filter((el) => {
-    if (el.type === "frame" || el.isDeleted) return false;
-    return (
-      el.x >= firstFrame.x &&
-      el.y >= firstFrame.y &&
-      el.x + (el.width ?? 0) <= firstFrame.x + firstFrame.width &&
-      el.y + (el.height ?? 0) <= firstFrame.y + firstFrame.height
-    );
-  });
-  const translated = translateElements(frameElements, { x: firstFrame.x, y: firstFrame.y });
-  const testPng = await exportToBlob({
-    elements: translated as any,
-    appState: { ...appState, exportBackground: true, exportWithDarkMode: false },
-    files,
-    mimeType: "image/png",
-    quality: 1,
-  });
-  const bitmap = await createImageBitmap(testPng);
-  const page = pdfPageSize(bitmap.width, bitmap.height);
-
-  const doc = new jsPDF({ unit: "mm", format: [page.width, page.height], orientation: page.orientation });
+  let doc: InstanceType<typeof jsPDF> | null = null;
+  let pageNum = 0;
 
   for (let i = 0; i < targetFrames.length; i++) {
-    if (i > 0) doc.addPage();
-
     const frame = targetFrames[i];
-    const frameEls = elements.filter((el) => {
-      if (el.type === "frame" || el.isDeleted) return false;
-      return (
-        el.x >= frame.x &&
-        el.y >= frame.y &&
-        el.x + (el.width ?? 0) <= frame.x + frame.width &&
-        el.y + (el.height ?? 0) <= frame.y + frame.height
-      );
+    const frameTranslated = translateElements(elementsInFrame(elements, frame), {
+      x: frame.x,
+      y: frame.y,
     });
-    const frameTranslated = translateElements(frameEls, { x: frame.x, y: frame.y });
 
     const pngBlob = await exportToBlob({
       elements: frameTranslated as any,
@@ -317,6 +280,22 @@ export async function createPdfFromFrames(
       quality: 1,
     });
 
+    // Each frame gets a page sized to its own aspect ratio, so mixed-size
+    // frames are no longer letterboxed onto the first frame's page size.
+    const bitmap = await createImageBitmap(pngBlob);
+    const page = pdfPageSize(bitmap.width, bitmap.height);
+
+    if (!doc) {
+      doc = new jsPDF({
+        unit: "mm",
+        format: [page.width, page.height],
+        orientation: page.orientation,
+      });
+    } else {
+      doc.addPage([page.width, page.height], page.orientation);
+    }
+    pageNum += 1;
+
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
@@ -326,26 +305,31 @@ export async function createPdfFromFrames(
 
     doc.addImage(dataUrl, "PNG", 0, 0, page.width, page.height);
 
+    // Bookmark for this frame; unnamed frames fall back to "Page N".
+    const title = frame.name?.trim() || `Page ${i + 1}`;
+    doc.outline.add(null, title, { pageNumber: pageNum });
+
     // Page number
     if (options.pageNumbers) {
       doc.setFontSize(8);
       doc.setTextColor(128);
-      doc.text(`${i + 1} / ${targetFrames.length}`, page.width - 15, page.height - 5, { align: "right" });
+      doc.text(`${pageNum} / ${targetFrames.length}`, page.width - 15, page.height - 5, { align: "right" });
     }
 
-    // Speaker notes (on a separate page or as text)
+    // Speaker notes on their own page after the frame.
     if (options.includeSpeakerNotes && frame.customData?.speakerNotes) {
       doc.addPage();
+      pageNum += 1;
       doc.setFontSize(12);
       doc.setTextColor(0);
       doc.text("Speaker Notes", 10, 15);
       doc.setFontSize(10);
-      const lines = doc.splitTextToSize(frame.customData.speakerNotes, page.width - 20);
+      const lines = doc.splitTextToSize(String(frame.customData.speakerNotes), page.width - 20);
       doc.text(lines, 10, 25);
     }
   }
 
-  return doc.output("blob");
+  return doc!.output("blob");
 }
 
 /** Export selected frames as PPTX with page numbers and optional speaker notes. */
@@ -376,16 +360,10 @@ export async function createPptxFromFrames(
     const frame = targetFrames[i];
     const slide = pres.addSlide();
 
-    const frameEls = elements.filter((el) => {
-      if (el.type === "frame" || el.isDeleted) return false;
-      return (
-        el.x >= frame.x &&
-        el.y >= frame.y &&
-        el.x + (el.width ?? 0) <= frame.x + frame.width &&
-        el.y + (el.height ?? 0) <= frame.y + frame.height
-      );
+    const frameTranslated = translateElements(elementsInFrame(elements, frame), {
+      x: frame.x,
+      y: frame.y,
     });
-    const frameTranslated = translateElements(frameEls, { x: frame.x, y: frame.y });
 
     const pngBlob = await exportToBlob({
       elements: frameTranslated as any,
@@ -492,16 +470,10 @@ export async function createDocxFromFrames(
   const renderToPng = async (frame: ExcalidrawFrameElement | null): Promise<Blob> => {
     let exportElements: ExcalidrawElement[];
     if (frame) {
-      const frameElements = elements.filter((el) => {
-        if (el.type === "frame" || el.isDeleted) return false;
-        return (
-          el.x >= frame.x &&
-          el.y >= frame.y &&
-          el.x + (el.width ?? 0) <= frame.x + frame.width &&
-          el.y + (el.height ?? 0) <= frame.y + frame.height
-        );
+      exportElements = translateElements(elementsInFrame(elements, frame), {
+        x: frame.x,
+        y: frame.y,
       });
-      exportElements = translateElements(frameElements, { x: frame.x, y: frame.y });
     } else {
       const nonFrameElements = elements.filter(
         (el) => el.type !== "frame" && !el.isDeleted,

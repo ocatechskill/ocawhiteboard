@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fileNameOf, parseScene, sceneFileText, withExtension } from "../src/desktop/files";
+import { elementsInFrame } from "../src/desktop/frameElements";
 import { libraryFile, parseLibrary } from "../src/desktop/library";
 import { buildMenu } from "../src/desktop/menu";
 import { normalizeRecovery, normalizeSession } from "../src/desktop/session";
@@ -81,6 +82,57 @@ describe("menu", () => {
     expect(JSON.stringify(file)).toContain("a.owb");
     expect(help?.menuItems?.some((item) => item.id === "check-updates")).toBe(true);
     expect(view?.menuItems?.find((item) => item.id === "theme-dark")?.isChecked).toBe(true);
+  });
+
+  it("groups exports and imports into submenus", () => {
+    const menu = buildMenu({ theme: "system", recent: [] });
+    const file = menu.find((item) => item.id === "file");
+    const exportMenu = file?.menuItems?.find((item) => item.id === "export");
+    const importMenu = file?.menuItems?.find((item) => item.id === "import");
+
+    const exportIds = exportMenu?.menuItems?.map((item) => item.id) ?? [];
+    expect(exportIds).toContain("export-png");
+    expect(exportIds).toContain("export-pdf");
+    expect(exportIds).toContain("export-pptx");
+    expect(exportIds).toContain("export-docx");
+    expect(exportIds).toContain("copy-image");
+
+    const importIds = importMenu?.menuItems?.map((item) => item.id) ?? [];
+    expect(importIds).toContain("insert-pdf");
+    expect(importIds).toContain("import-docx");
+    expect(importIds).toContain("library-import");
+  });
+});
+
+describe("frame element filtering", () => {
+  const frame = { x: 100, y: 100, width: 400, height: 300 };
+
+  it("includes elements fully inside the frame", () => {
+    const inside = { type: "rectangle", x: 150, y: 150, width: 100, height: 100 };
+    expect(elementsInFrame([inside], frame)).toEqual([inside]);
+  });
+
+  it("includes elements straddling the frame edge instead of dropping them", () => {
+    const straddling = { type: "rectangle", x: 450, y: 150, width: 200, height: 100 };
+    expect(elementsInFrame([straddling], frame)).toEqual([straddling]);
+  });
+
+  it("excludes elements that do not overlap", () => {
+    const outside = { type: "rectangle", x: 600, y: 600, width: 50, height: 50 };
+    expect(elementsInFrame([outside], frame)).toEqual([]);
+  });
+
+  it("excludes frames and deleted elements", () => {
+    const nested = { type: "frame", x: 120, y: 120, width: 100, height: 100 };
+    const deleted = { type: "rectangle", x: 120, y: 120, width: 50, height: 50, isDeleted: true };
+    expect(elementsInFrame([nested, deleted], frame)).toEqual([]);
+  });
+
+  it("treats zero-size elements as touching only when inside", () => {
+    const point = { type: "line", x: 200, y: 200, width: 0, height: 0 };
+    const outsidePoint = { type: "line", x: 500, y: 500, width: 0, height: 0 };
+    expect(elementsInFrame([point], frame)).toEqual([point]);
+    expect(elementsInFrame([outsidePoint], frame)).toEqual([]);
   });
 });
 
