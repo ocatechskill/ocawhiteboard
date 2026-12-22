@@ -1894,6 +1894,15 @@ Download and install it now, or open the release page?`,
         case "commands":
           setPaletteOpen((open) => !open);
           break;
+        case "presentation-mode":
+        case "frame-thumbnails":
+        case "timer":
+        case "voting":
+        case "code-block":
+        case "template-gallery":
+          // Function-key tools (F5-F10): reuse the menu/palette dispatcher.
+          runAction(matched.id as MenuAction);
+          break;
       }
     };
     const onRenameKey = (event: KeyboardEvent) => {
@@ -1910,7 +1919,7 @@ Download and install it now, or open the release page?`,
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onRenameKey);
     };
-  }, [shortcuts, handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs, reopenClosedTab, startRename]);
+  }, [shortcuts, runAction, handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs, reopenClosedTab, startRename]);
 
   return (
     <div className={`app ${presentationMode ? "presentation-active" : ""}`}>

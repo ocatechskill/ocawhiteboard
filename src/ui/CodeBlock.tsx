@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { highlightCode } from "../desktop/codeHighlight";
 
 type Props = {
   api?: () => ExcalidrawImperativeAPI;
@@ -26,124 +27,66 @@ const LANGUAGES = [
   { value: "plaintext", label: "Plain Text" },
 ];
 
-// Simple syntax highlighting keywords per language
-const KEYWORDS: Record<string, string[]> = {
-  typescript: ["const", "let", "var", "function", "return", "if", "else", "for", "while", "interface", "type", "class", "extends", "implements", "import", "export", "from", "as", "async", "await", "try", "catch", "finally", "throw", "new", "this", "super", "public", "private", "protected", "readonly", "static", "abstract", "enum", "namespace", "module", "declare", "typeof", "instanceof", "in", "of", "keyof", "typeof"],
-  javascript: ["const", "let", "var", "function", "return", "if", "else", "for", "while", "class", "extends", "import", "export", "from", "as", "async", "await", "try", "catch", "finally", "throw", "new", "this", "super", "static", "typeof", "instanceof", "in", "of"],
-  python: ["def", "class", "import", "from", "as", "return", "if", "elif", "else", "for", "while", "try", "except", "finally", "raise", "with", "as", "lambda", "yield", "async", "await", "def", "pass", "break", "continue", "global", "nonlocal", "assert", "del", "is", "in", "not", "or", "and", "True", "False", "None"],
-  java: ["public", "private", "protected", "class", "interface", "extends", "implements", "import", "package", "return", "if", "else", "for", "while", "try", "catch", "finally", "throw", "new", "this", "super", "static", "final", "abstract", "interface", "enum", "implements", "instanceof", "switch", "case", "default", "break", "continue"],
-  cpp: ["#include", "using", "namespace", "class", "public", "private", "protected", "virtual", "override", "final", "template", "typename", "return", "if", "else", "for", "while", "try", "catch", "throw", "new", "delete", "this", "static", "const", "constexpr", "inline", "friend", "operator", "switch", "case", "default", "break", "continue"],
-  csharp: ["public", "private", "protected", "internal", "class", "interface", "struct", "enum", "using", "namespace", "return", "if", "else", "for", "foreach", "while", "try", "catch", "finally", "throw", "new", "this", "base", "static", "readonly", "const", "virtual", "override", "abstract", "sealed", "async", "await", "switch", "case", "default", "break", "continue"],
-  go: ["package", "import", "func", "return", "if", "else", "for", "range", "switch", "case", "default", "break", "continue", "go", "defer", "select", "chan", "struct", "interface", "type", "const", "var", "map", "make", "new", "len", "cap"],
-  rust: ["fn", "let", "mut", "const", "static", "struct", "enum", "impl", "trait", "mod", "use", "pub", "crate", "super", "self", "return", "if", "else", "match", "loop", "while", "for", "break", "continue", "async", "await", "move", "ref", "mut", "where", "type", "as"],
-  html: ["<!DOCTYPE", "<html", "<head", "<body", "<div", "<span", "<p", "<a", "<img", "<ul", "<ol", "<li", "<h1", "<h2", "<h3", "<script", "<style", "<meta", "<link", "<input", "<form", "<button", "<table", "<tr", "<td", "<th", "<header", "<footer", "<nav", "<main", "<section", "<article", "<aside"],
-  css: ["color", "background", "font", "margin", "padding", "border", "width", "height", "display", "position", "top", "left", "right", "bottom", "flex", "grid", "justify", "align", "flex-direction", "align-items", "justify-content", "gap", "overflow", "hidden", "visible", "absolute", "relative", "fixed", "sticky", "z-index", "opacity", "transform", "transition", "animation", "@media", "@keyframes"],
-  json: ["{", "}", "[", "]", ":", ",", "\"", "true", "false", "null"],
-  sql: ["SELECT", "FROM", "WHERE", "JOIN", "INNER", "LEFT", "RIGHT", "OUTER", "ON", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "OFFSET", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "INDEX", "VIEW", "DROP", "ALTER", "ADD", "COLUMN", "PRIMARY KEY", "FOREIGN KEY", "REFERENCES", "NOT NULL", "UNIQUE", "DEFAULT", "AUTO_INCREMENT"],
-  bash: ["#!/bin/bash", "echo", "cd", "ls", "cp", "mv", "rm", "mkdir", "touch", "cat", "grep", "sed", "awk", "find", "chmod", "chown", "sudo", "apt", "yum", "npm", "git", "docker", "kubectl", "if", "then", "else", "fi", "for", "while", "do", "done", "case", "esac", "function", "return", "exit", "export", "alias"],
-};
-
-function highlightCode(code: string, language: string): string {
-  if (!code) return "";
-  if (language === "plaintext") return escapeHtml(code);
-
-  const keywords = KEYWORDS[language] || [];
-  const escaped = escapeHtml(code);
-
-  // Simple regex-based highlighting
-  let highlighted = escaped
-    // Comments
-    .replace(/(\/\/.*$)/gm, '<span class="token comment">$1</span>')
-    .replace(/(\/\*[\s\S]*?\*\/)/gm, '<span class="token comment">$1</span>')
-    // Strings
-    .replace(/("(?:[^"\\]|\\.)*")/gm, '<span class="token string">$1</span>')
-    .replace(/('(?:[^'\\]|\\.)*')/gm, '<span class="token string">$1</span>')
-    // Numbers
-    .replace(/\b(\d+\.?\d*)\b/gm, '<span class="token number">$1</span>')
-    // Keywords
-    .replace(new RegExp(`\\b(${keywords.join("|")})\\b`, "gm"), '<span class="token keyword">$1</span>')
-    // Functions
-    .replace(/\b([a-zA-Z_$][\w$]*)\s*(?=\()/gm, '<span class="token function">$1</span>');
-
-  return highlighted;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+function genId(): string {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "typescript" }: Props) {
-  // Use a no-op api if not provided (for standalone usage)
-  const getApi = api || (() => { throw new Error("API not available"); });
   const [code, setCode] = useState(initialCode);
   const [language, setLanguage] = useState(initialLanguage);
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const previewRef = useRef<HTMLDivElement>(null);
   const [cursorPosition, setCursorPosition] = useState({ line: 1, col: 1 });
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Tab") {
-      e.preventDefault();
-      const start = editorRef.current!.selectionStart;
-      const end = editorRef.current!.selectionEnd;
-      const newCode = code.substring(0, start) + "  " + code.substring(end);
-      setCode(newCode);
-      setTimeout(() => {
-        editorRef.current!.selectionStart = editorRef.current!.selectionEnd = start + 2;
-      }, 0);
-    }
-    if (e.key === "Escape") onClose();
-    if ((e.ctrlKey || e.metaKey) && e.key === "s") {
-      e.preventDefault();
-      copyToClipboard();
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-      e.preventDefault();
-      insertToCanvas();
-    }
-  };
-
-  const updateCursorPosition = () => {
-    const textarea = editorRef.current;
-    if (!textarea) return;
-    const textBeforeCursor = code.substring(0, textarea.selectionStart);
-    const lines = textBeforeCursor.split("\n");
-    setCursorPosition({ line: lines.length, col: lines[lines.length - 1].length + 1 });
-  };
+  // Focus the editor as soon as the widget opens.
+  useEffect(() => {
+    editorRef.current?.focus();
+  }, []);
 
   const copyToClipboard = async () => {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {}
+    } catch {
+      // Clipboard unavailable (e.g. no focus) — ignore.
+    }
   };
 
   const insertToCanvas = () => {
-    const instance = getApi();
+    const instance = api?.();
     if (!instance) return;
 
-    // Create a text element with the code
+    // Place the snippet below existing content instead of stacking at a
+    // fixed origin, so inserts never overlap the current drawing.
+    const elements = instance.getSceneElements();
+    const hasContent = elements.some((el) => !el.isDeleted);
+    const maxY = elements.reduce((max, el) => Math.max(max, el.y + (el.height ?? 0)), 0);
+    const minX = elements.length
+      ? Math.min(...elements.filter((el) => !el.isDeleted).map((el) => el.x))
+      : 0;
+    const x = hasContent ? minX : 100;
+    const y = hasContent ? maxY + 80 : 100;
+
+    const fontSize = 16;
     const textElement = {
-      id: `code-${Date.now()}`,
+      id: genId(),
       type: "text",
-      x: 100,
-      y: 100,
-      width: 600,
-      height: 400,
+      x,
+      y,
+      width: 640,
+      height: fontSize * 1.25,
       text: code,
-      fontSize: 14,
-      fontFamily: 3, // Monospace
+      fontSize,
+      fontFamily: 3, // Code (monospace)
       textAlign: "left",
       verticalAlign: "top",
-      baseline: 18,
+      baseline: fontSize * 1.125,
       strokeColor: "#1e1e1e",
       backgroundColor: "transparent",
       fillStyle: "solid",
@@ -154,7 +97,7 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
       roundness: null,
       seed: Date.now(),
       version: 1,
-      versionNonce: Date.now().toString(),
+      versionNonce: genId(),
       groupIds: [],
       boundElements: [],
       updated: Date.now(),
@@ -164,14 +107,58 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
       containerId: null,
       originalText: code,
       autoResize: true,
-      lineHeight: 1.5,
-    } as any;
+      lineHeight: 1.25,
+    };
 
-    instance.updateScene({
-      elements: [...instance.getSceneElements(), textElement],
-    });
-    instance.scrollToContent([textElement], { fitToContent: true, animate: true });
+    instance.updateScene({ elements: [...elements, textElement as any] });
+    instance.scrollToContent([textElement as any], { fitToContent: true, animate: true });
     onClose();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    // Stop handled keys from bubbling to the app-global shortcut handler
+    // (e.g. Ctrl+S would otherwise also trigger "Save drawing").
+    const textarea = editorRef.current;
+    if (e.key === "Tab" && textarea) {
+      e.preventDefault();
+      e.stopPropagation();
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      const newCode = code.substring(0, start) + "  " + code.substring(end);
+      setCode(newCode);
+      const caret = start + 2;
+      requestAnimationFrame(() => {
+        if (editorRef.current) {
+          editorRef.current.selectionStart = editorRef.current.selectionEnd = caret;
+        }
+      });
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+      e.preventDefault();
+      e.stopPropagation();
+      void copyToClipboard();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      insertToCanvas();
+    }
+  };
+
+  const updateCursorPosition = () => {
+    const textarea = editorRef.current;
+    if (!textarea) return;
+    const textBeforeCursor = code.substring(0, textarea.selectionStart);
+    const lines = textBeforeCursor.split("\n");
+    setCursorPosition({ line: lines.length, col: lines[lines.length - 1].length + 1 });
   };
 
   const handleLanguageChange = (lang: string) => {
@@ -215,8 +202,8 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
           </div>
           <button
             className="code-block-btn"
-            onClick={copyToClipboard}
-            title="Copy (Ctrl+S)"
+            onClick={() => void copyToClipboard()}
+            title="Copy code (Ctrl+S)"
             disabled={copied}
           >
             {copied ? "✓" : "📋"}
@@ -231,7 +218,7 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
           <button
             className="code-block-btn code-block-btn-close"
             onClick={onClose}
-            title="Close"
+            title="Close (Esc)"
           >
             ✕
           </button>
@@ -258,11 +245,9 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
           <span>Preview</span>
           <span className="code-block-language-badge">{language}</span>
         </div>
-        <div
-          ref={previewRef}
-          className="code-block-preview-content"
-          dangerouslySetInnerHTML={{ __html: highlightCode(code, language) }}
-        />
+        <pre className="code-block-preview-content">
+          <code dangerouslySetInnerHTML={{ __html: highlightCode(code, language) }} />
+        </pre>
       </div>
 
       <div className="code-block-status">

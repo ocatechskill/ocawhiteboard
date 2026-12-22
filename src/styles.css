@@ -3726,7 +3726,8 @@ body {
   position: fixed;
   right: 12px;
   bottom: 80px;
-  z-index: 150;
+  /* Above the frame thumbnails sidebar (1300), below dialogs (2000). */
+  z-index: 1600;
   width: 700px;
   max-width: 95vw;
   max-height: 90vh;
@@ -3935,6 +3936,7 @@ body {
 }
 
 .code-block-preview-content {
+  margin: 0;
   padding: 16px;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 13px;

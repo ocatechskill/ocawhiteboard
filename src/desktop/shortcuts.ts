@@ -26,6 +26,12 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: "rename-tab", label: "Rename tab", default: "F2" },
   { id: "reopen-tab", label: "Reopen closed tab", default: "Ctrl+Shift+T" },
   { id: "commands", label: "Command palette", default: "Ctrl+Shift+P" },
+  { id: "presentation-mode", label: "Presentation mode", default: "F5" },
+  { id: "frame-thumbnails", label: "Frame thumbnails", default: "F6" },
+  { id: "timer", label: "Timer", default: "F7" },
+  { id: "voting", label: "Voting / polling", default: "F8" },
+  { id: "code-block", label: "Code block", default: "F9" },
+  { id: "template-gallery", label: "Template gallery", default: "F10" },
 ];
 
 /** Default shortcuts keyed by action id. */
