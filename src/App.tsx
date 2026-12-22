@@ -989,7 +989,16 @@ Download and install it now, or open the release page?`,
 
   const handlePresentationMode = useCallback(() => {
     setPresentationMode(true);
-  }, []);
+    // Jump the camera to the currently selected frame when entering.
+    const instance = apiRef.current;
+    const allFrames = getFrames();
+    if (instance && allFrames.length > 0) {
+      const index = Math.min(Math.max(activeFrameIndex, 0), allFrames.length - 1);
+      requestAnimationFrame(() => {
+        instance.scrollToContent([allFrames[index] as any], { animate: false });
+      });
+    }
+  }, [activeFrameIndex, getFrames]);
 
   const handleExitPresentationMode = useCallback(() => {
     setPresentationMode(false);
@@ -1904,7 +1913,7 @@ Download and install it now, or open the release page?`,
   }, [shortcuts, handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs, reopenClosedTab, startRename]);
 
   return (
-    <div className="app">
+    <div className={`app ${presentationMode ? "presentation-active" : ""}`}>
       <TitleBar
         fileName={fileName}
         filePath={filePath}
@@ -2039,11 +2048,11 @@ Download and install it now, or open the release page?`,
       ) : null}
       {presentationMode ? (
         <PresentationMode
-          api={api}
           onClose={handleExitPresentationMode}
           onNextFrame={handleNextFrame}
           onPrevFrame={handlePrevFrame}
           onToggleLaser={handleToggleLaser}
+          onSelectFrame={handleSelectFrame}
           frames={frames}
           activeFrameIndex={activeFrameIndex >= 0 ? activeFrameIndex : 0}
           speakerNotes={speakerNotes[currentFrame?.id] || ""}

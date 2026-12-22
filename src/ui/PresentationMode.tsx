@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 // Use a simpler frame type to avoid complex type issues
 type FrameElement = {
@@ -14,11 +13,11 @@ type FrameElement = {
 };
 
 type Props = {
-  api: () => ExcalidrawImperativeAPI;
   onClose: () => void;
   onNextFrame: () => void;
   onPrevFrame: () => void;
   onToggleLaser: () => void;
+  onSelectFrame: (index: number) => void;
   frames: FrameElement[];
   activeFrameIndex: number;
   speakerNotes: string;
@@ -27,12 +26,22 @@ type Props = {
   onToggleFullscreen: () => void;
 };
 
+const HELP_SHORTCUTS: Array<[string, string]> = [
+  ["→ / Space / PageDown", "Next slide"],
+  ["← / PageUp", "Previous slide"],
+  ["L", "Toggle laser pointer"],
+  ["N", "Toggle speaker notes"],
+  ["F", "Toggle fullscreen"],
+  ["? / H", "Toggle this help"],
+  ["Esc", "Close help / exit presentation"],
+];
+
 export function PresentationMode({
-  api,
   onClose,
   onNextFrame,
   onPrevFrame,
   onToggleLaser,
+  onSelectFrame,
   frames,
   activeFrameIndex,
   speakerNotes,
@@ -44,6 +53,7 @@ export function PresentationMode({
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const [showControls, setShowControls] = useState(true);
   const [showNotes, setShowNotes] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const controlsTimeoutRef = useRef<number | null>(null);
 
   // Auto-hide controls after 3s of inactivity
@@ -55,59 +65,72 @@ export function PresentationMode({
 
   useEffect(() => {
     const onMouseMove = () => resetControlsTimer();
+    // Capture-phase listener so handled keys never reach Excalidraw's own
+    // window-level (bubble-phase) shortcut handlers.
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
       switch (e.key) {
         case "Escape":
-          onClose();
+          e.preventDefault();
+          e.stopPropagation();
+          if (showHelp) {
+            setShowHelp(false);
+          } else {
+            onClose();
+          }
           break;
         case "ArrowRight":
         case " ":
         case "PageDown":
           e.preventDefault();
+          e.stopPropagation();
           onNextFrame();
           break;
         case "ArrowLeft":
         case "PageUp":
           e.preventDefault();
+          e.stopPropagation();
           onPrevFrame();
           break;
         case "l":
         case "L":
           e.preventDefault();
+          e.stopPropagation();
           onToggleLaser();
           break;
         case "n":
         case "N":
           e.preventDefault();
+          e.stopPropagation();
           setShowNotes((v) => !v);
           break;
         case "f":
         case "F":
           e.preventDefault();
+          e.stopPropagation();
           onToggleFullscreen();
+          break;
+        case "?":
+        case "h":
+        case "H":
+          e.preventDefault();
+          e.stopPropagation();
+          setShowHelp((v) => !v);
           break;
       }
     };
     window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     };
-  }, [onClose, onNextFrame, onPrevFrame, onToggleLaser, onToggleFullscreen]);
+  }, [onClose, onNextFrame, onPrevFrame, onToggleLaser, onToggleFullscreen, showHelp]);
 
   useEffect(() => {
     resetControlsTimer();
   }, []);
-
-  const goToFrame = (index: number) => {
-    const instance = api();
-    const frame = frames[index];
-    if (!frame) return;
-    instance.scrollToContent([frame as any], { animate: true });
-  };
 
   const currentFrame = frames[activeFrameIndex];
   const frameName = currentFrame?.name || `Slide ${activeFrameIndex + 1}`;
@@ -136,6 +159,14 @@ export function PresentationMode({
             onClick={() => setShowNotes((v) => !v)}
           >
             📝
+          </button>
+          <button
+            type="button"
+            className={`presentation-btn ${showHelp ? "active" : ""}`}
+            title="Keyboard Shortcuts (?)"
+            onClick={() => setShowHelp((v) => !v)}
+          >
+            ？
           </button>
           <button
             type="button"
@@ -174,7 +205,7 @@ export function PresentationMode({
                 key={frame.id}
                 type="button"
                 className={`presentation-frame-dot ${index === activeFrameIndex ? "active" : ""}`}
-                onClick={() => goToFrame(index)}
+                onClick={() => onSelectFrame(index)}
                 title={frame.name || `Slide ${index + 1}`}
                 aria-label={frame.name || `Slide ${index + 1}`}
               />
@@ -214,6 +245,7 @@ export function PresentationMode({
           <kbd>L</kbd> Laser
           <kbd>N</kbd> Notes
           <kbd>F</kbd> Fullscreen
+          <kbd>?</kbd> Help
           <kbd>Esc</kbd> Exit
         </div>
       </footer>
@@ -238,8 +270,31 @@ export function PresentationMode({
         </aside>
       )}
 
-      {/* Help Overlay */}
-      {showControls && (
+      {/* Keyboard Shortcuts Help */}
+      {showHelp && (
+        <div className="presentation-help-panel" role="dialog" aria-label="Presentation shortcuts">
+          <div className="presentation-help-header">
+            <h3>Keyboard Shortcuts</h3>
+            <button type="button" className="presentation-notes-close" onClick={() => setShowHelp(false)}>
+              ✕
+            </button>
+          </div>
+          <dl className="presentation-help-list">
+            {HELP_SHORTCUTS.map(([keys, label]) => (
+              <div className="presentation-help-row" key={keys}>
+                <dt><kbd>{keys}</kbd></dt>
+                <dd>{label}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="presentation-help-footnote">
+            Press <kbd>?</kbd> or <kbd>H</kbd> to close. Click anywhere on the slide to use the laser pointer.
+          </p>
+        </div>
+      )}
+
+      {/* Help Overlay Hint */}
+      {showControls && !showHelp && (
         <div className="presentation-help-hint">
           Press <kbd>?</kbd> or <kbd>H</kbd> for shortcuts
         </div>
