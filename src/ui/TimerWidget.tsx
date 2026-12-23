@@ -1,229 +1,354 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
+import {
+  TIMER_ADD_SECONDS,
+  TIMER_MAX_SECONDS,
+  TIMER_PRESETS,
+  clampDuration,
+  createTimerState,
+  formatTime,
+  parseTimerDuration,
+  serializeTimerDuration,
+  timerPhase,
+  timerProgress,
+  timerReducer,
+} from "../desktop/timer";
+
+const STORAGE_KEY = "ocawhiteboard.timer.v1";
 
 type Props = {
   onClose: () => void;
-  initialDuration?: number; // in seconds
+  /** Duration in seconds. */
+  initialDuration?: number;
 };
 
+function loadInitialDuration(fallback: number): number {
+  try {
+    if (typeof localStorage === "undefined") return clampDuration(fallback);
+    return parseTimerDuration(localStorage.getItem(STORAGE_KEY)) ?? clampDuration(fallback);
+  } catch {
+    return clampDuration(fallback);
+  }
+}
+
+/** Short three-note chime using Web Audio (no external asset needed). */
+function playTimerChime(): void {
+  try {
+    const AudioCtor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtor) return;
+    const ctx = new AudioCtor();
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
+    }
+    const start = ctx.currentTime + 0.02;
+    [0, 0.28, 0.56].forEach((offset, index) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = index === 2 ? 1174.66 : 880;
+      const at = start + offset;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.22, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.24);
+    });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 1500);
+  } catch {
+    /* Audio unavailable; the visual flash still signals completion. */
+  }
+}
+
 export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
-  const [duration, setDuration] = useState(initialDuration);
-  const [remaining, setRemaining] = useState(initialDuration);
-  const [isRunning, setIsRunning] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
-  const intervalRef = useRef<number | null>(null);
-  const endTimeRef = useRef<number | null>(null);
-  const [showPreset, setShowPreset] = useState(false);
+  const [state, dispatch] = useReducer(timerReducer, initialDuration, (fallback) =>
+    createTimerState(loadInitialDuration(fallback)),
+  );
+  const [expanded, setExpanded] = useState(false);
   const [flash, setFlash] = useState(false);
+  const [minutesInput, setMinutesInput] = useState(() => String(Math.floor(state.duration / 60)));
+  const [secondsInput, setSecondsInput] = useState(() => String(state.duration % 60));
 
-  const presets = [
-    { label: "1 min", seconds: 60 },
-    { label: "5 min", seconds: 300 },
-    { label: "10 min", seconds: 600 },
-    { label: "15 min", seconds: 900 },
-    { label: "25 min", seconds: 1500 },
-    { label: "30 min", seconds: 1800 },
-    { label: "45 min", seconds: 2700 },
-    { label: "60 min", seconds: 3600 },
-  ];
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  const syncInputs = (total: number) => {
+    setMinutesInput(String(Math.floor(total / 60)));
+    setSecondsInput(String(total % 60));
   };
 
-  const startTimer = () => {
-    if (isRunning) return;
-    endTimeRef.current = Date.now() + remaining * 1000;
-    setIsRunning(true);
-    intervalRef.current = window.setInterval(() => {
-      if (endTimeRef.current) {
-        const newRemaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
-        setRemaining(newRemaining);
-        if (newRemaining <= 0) {
-          clearInterval(intervalRef.current!);
-          intervalRef.current = null;
-          setIsRunning(false);
-          endTimeRef.current = null;
-          setFlash(true);
-          setTimeout(() => setFlash(false), 3000);
-          // Play notification sound
-          try {
-            const audio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAA==");
-            audio.play().catch(() => {});
-          } catch {}
-        }
+  // Keep the custom-time fields in sync with presets, "+1 min", and restores.
+  useEffect(() => {
+    syncInputs(state.duration);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.duration]);
+
+  // Remember the last duration across widget close/reopen.
+  useEffect(() => {
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(STORAGE_KEY, serializeTimerDuration(state.duration));
       }
+    } catch {
+      /* storage unavailable */
+    }
+  }, [state.duration]);
+
+  // Tick while running. End-time math keeps the count accurate across slow ticks.
+  useEffect(() => {
+    if (!state.running) return;
+    const id = window.setInterval(() => {
+      dispatch({ type: "tick", now: Date.now() });
     }, 100);
-  };
+    return () => window.clearInterval(id);
+  }, [state.running]);
 
-  const pauseTimer = () => {
-    if (!isRunning) return;
-    clearInterval(intervalRef.current!);
-    intervalRef.current = null;
-    setIsRunning(false);
-    if (endTimeRef.current) {
-      setRemaining(Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000)));
-      endTimeRef.current = null;
-    }
-  };
-
-  const resetTimer = () => {
-    clearInterval(intervalRef.current!);
-    intervalRef.current = null;
-    setIsRunning(false);
-    endTimeRef.current = null;
-    setRemaining(duration);
-  };
-
-  const setPresetTime = (seconds: number) => {
-    if (isRunning) return;
-    setDuration(seconds);
-    setRemaining(seconds);
-    setShowPreset(false);
-  };
-
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.target instanceof HTMLInputElement) return;
-    switch (e.key) {
-      case " ":
-        e.preventDefault();
-        isRunning ? pauseTimer() : startTimer();
-        break;
-      case "r":
-      case "R":
-        e.preventDefault();
-        resetTimer();
-        break;
-      case "Escape":
-        onClose();
-        break;
-    }
-  };
+  // Chime + flash once when the countdown reaches zero.
+  useEffect(() => {
+    if (!state.finished) return;
+    setFlash(true);
+    playTimerChime();
+    const timer = window.setTimeout(() => setFlash(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [state.finished]);
 
   useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      const editable =
+        Boolean(target?.isContentEditable) ||
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT";
+      if (editable) return;
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === " ") {
+        // Let a focused button activate natively instead of double-toggling.
+        if (tag === "BUTTON" || tag === "A") return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        dispatch({ type: "toggle", now: Date.now() });
+      } else if (e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        dispatch({ type: "reset" });
+      }
+    };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isRunning]);
+  }, [onClose]);
 
-  useEffect(() => {
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
-  }, []);
+  const handleMinutesChange = (value: string) => {
+    setMinutesInput(value);
+    const mins = Number.parseInt(value, 10);
+    const secs = Number.parseInt(secondsInput, 10) || 0;
+    if (value.trim() === "" || !Number.isFinite(mins) || mins < 0 || secs < 0 || secs > 59) return;
+    const total = mins * 60 + secs;
+    if (total >= 1) dispatch({ type: "setDuration", seconds: clampDuration(total) });
+  };
 
-  const progress = ((duration - remaining) / duration) * 100;
-  const isWarning = remaining <= 60 && remaining > 10;
-  const isCritical = remaining <= 10 && remaining > 0;
-  const isFinished = remaining === 0 && duration > 0;
+  const handleSecondsChange = (value: string) => {
+    setSecondsInput(value);
+    const mins = Number.parseInt(minutesInput, 10) || 0;
+    const secs = Number.parseInt(value, 10);
+    if (value.trim() === "" || !Number.isFinite(secs) || secs < 0 || secs > 59 || mins < 0) return;
+    const total = mins * 60 + secs;
+    if (total >= 1) dispatch({ type: "setDuration", seconds: clampDuration(total) });
+  };
+
+  const phase = timerPhase(state.remaining);
+  const progress = timerProgress(state.duration, state.remaining);
+  const statusText = state.finished
+    ? "Time's up!"
+    : state.running
+      ? "Running"
+      : state.remaining < state.duration
+        ? "Paused"
+        : "Ready";
+  const canReset = state.remaining !== state.duration || state.running || state.finished;
+  const canExtend = state.finished || state.duration < TIMER_MAX_SECONDS;
 
   return (
-    <div className={`timer-widget ${isExpanded ? "expanded" : ""} ${flash ? "flash" : ""} ${isFinished ? "finished" : ""}`} role="timer" aria-live="polite">
+    <div
+      className={`timer-widget ${expanded ? "expanded" : ""} ${flash ? "flash" : ""} ${state.finished ? "finished" : ""}`}
+      role="region"
+      aria-label="Timer"
+    >
       <div className="timer-header">
         <div className="timer-title-row">
-          <span className="timer-icon">⏱</span>
+          <span className="timer-icon" aria-hidden="true">
+            ⏱
+          </span>
           <span className="timer-label">Timer</span>
-          {isExpanded && (
-            <div className="timer-presets-toggle" onClick={() => setShowPreset(!showPreset)}>
-              {showPreset ? "▲" : "▼"} Presets
-            </div>
-          )}
         </div>
         <div className="timer-controls">
           <button
-            className="timer-btn timer-btn-minimize"
-            onClick={() => setIsExpanded(!isExpanded)}
-            title={isExpanded ? "Minimize" : "Expand"}
-            aria-label={isExpanded ? "Minimize" : "Expand"}
+            type="button"
+            className="timer-btn"
+            onClick={() => setExpanded(!expanded)}
+            title={expanded ? "Hide presets" : "Show presets"}
+            aria-label={expanded ? "Hide presets" : "Show presets"}
+            aria-expanded={expanded}
           >
-            {isExpanded ? "⛶" : "⛶"}
+            {expanded ? "▴" : "▾"}
           </button>
           <button
+            type="button"
             className="timer-btn timer-btn-close"
             onClick={onClose}
-            title="Close"
-            aria-label="Close"
+            title="Close (Esc)"
+            aria-label="Close timer"
           >
             ✕
           </button>
         </div>
       </div>
 
-      <div className="timer-display" style={{ "--progress": `${progress}%` } as React.CSSProperties}>
-        <div className={`timer-time ${isWarning ? "warning" : ""} ${isCritical ? "critical" : ""} ${isFinished ? "finished" : ""}`}>
-          {formatTime(remaining)}
+      <div className="timer-display">
+        <div
+          className={`timer-time ${phase === "warning" ? "warning" : ""} ${phase === "critical" ? "critical" : ""} ${phase === "finished" ? "finished" : ""}`}
+        >
+          {formatTime(state.remaining)}
         </div>
-        <div className="timer-progress-bar" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
+        <div
+          className={`timer-status ${state.running ? "running" : ""} ${state.finished ? "finished" : ""}`}
+          aria-live="polite"
+        >
+          {statusText}
+        </div>
+        <div
+          className="timer-progress-bar"
+          role="progressbar"
+          aria-label="Timer progress"
+          aria-valuenow={Math.round(progress)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
           <div className="timer-progress-fill" style={{ width: `${progress}%` }} />
         </div>
       </div>
 
       <div className="timer-main-controls">
         <button
-          className={`timer-btn timer-btn-main ${isRunning ? "running" : ""}`}
-          onClick={isRunning ? pauseTimer : startTimer}
-          disabled={remaining === 0}
-          aria-label={isRunning ? "Pause" : "Start"}
+          type="button"
+          className={`timer-btn-main ${state.running ? "running" : ""}`}
+          onClick={() => dispatch({ type: "toggle", now: Date.now() })}
+          aria-label={
+            state.finished ? "Restart timer" : state.running ? "Pause timer" : "Start timer"
+          }
+          title={state.finished ? "Restart" : state.running ? "Pause (Space)" : "Start (Space)"}
         >
-          {isRunning ? "⏸" : "▶"}
+          {state.running ? "⏸" : "▶"}
         </button>
         <button
-          className="timer-btn timer-btn-main"
-          onClick={resetTimer}
-          disabled={remaining === duration && !isRunning}
-          aria-label="Reset"
+          type="button"
+          className="timer-quick-btn timer-btn-icon"
+          onClick={() => dispatch({ type: "reset" })}
+          disabled={!canReset}
+          aria-label="Reset timer"
+          title="Reset (R)"
         >
           ↻
         </button>
+        <button
+          type="button"
+          className="timer-quick-btn"
+          onClick={() => dispatch({ type: "extend", now: Date.now() })}
+          disabled={!canExtend}
+          aria-label={`Add ${TIMER_ADD_SECONDS / 60} minute`}
+          title="Add one minute"
+        >
+          +1 min
+        </button>
       </div>
 
-      {!isExpanded && (
-        <button className="timer-expand-hint" onClick={() => setIsExpanded(true)}>
-          Click to expand for presets
+      {!expanded && (
+        <button
+          type="button"
+          className="timer-expand-hint"
+          onClick={() => setExpanded(true)}
+        >
+          Presets &amp; custom time
         </button>
       )}
 
-      {isExpanded && (
+      {expanded && (
         <div className="timer-expanded">
-          <div className="timer-duration-input">
-            <label>
-              Duration:
-              <input
-                type="number"
-                min="1"
-                max="86400"
-                step="1"
-                value={duration}
-                onChange={(e) => {
-                  const val = Math.max(1, Math.min(86400, parseInt(e.target.value) || 1));
-                  setDuration(val);
-                  if (!isRunning) setRemaining(val);
-                }}
-                aria-label="Duration in seconds"
-              />
-              <span>seconds</span>
-            </label>
+          <div className="timer-presets" role="group" aria-label="Timer presets">
+            {TIMER_PRESETS.map((preset) => (
+              <button
+                type="button"
+                key={preset.seconds}
+                className={`timer-preset-btn ${state.duration === preset.seconds ? "active" : ""}`}
+                onClick={() => dispatch({ type: "setDuration", seconds: preset.seconds })}
+                disabled={state.running}
+                aria-pressed={state.duration === preset.seconds}
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
 
-          {showPreset && (
-            <div className="timer-presets">
-              {presets.map((preset) => (
-                <button
-                  key={preset.seconds}
-                  className={`timer-preset-btn ${duration === preset.seconds ? "active" : ""}`}
-                  onClick={() => setPresetTime(preset.seconds)}
-                  disabled={isRunning}
-                >
-                  {preset.label}
-                </button>
-              ))}
+          <div className="timer-duration-input">
+            <span className="timer-duration-label">Custom</span>
+            <div className="timer-duration-fields">
+              <label>
+                <input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  step={1}
+                  value={minutesInput}
+                  onChange={(e) => handleMinutesChange(e.target.value)}
+                  onBlur={() => syncInputs(state.duration)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  disabled={state.running}
+                  aria-label="Minutes"
+                />
+                <span>min</span>
+              </label>
+              <label>
+                <input
+                  type="number"
+                  min={0}
+                  max={59}
+                  step={1}
+                  value={secondsInput}
+                  onChange={(e) => handleSecondsChange(e.target.value)}
+                  onBlur={() => syncInputs(state.duration)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  disabled={state.running}
+                  aria-label="Seconds"
+                />
+                <span>sec</span>
+              </label>
             </div>
-          )}
+          </div>
 
           <div className="timer-shortcuts">
-            <kbd>Space</kbd> Start/Pause
-            <kbd>R</kbd> Reset
-            <kbd>Esc</kbd> Close
+            <span>
+              <kbd>Space</kbd> Start/Pause
+            </span>
+            <span>
+              <kbd>R</kbd> Reset
+            </span>
+            <span>
+              <kbd>Esc</kbd> Close
+            </span>
           </div>
         </div>
       )}

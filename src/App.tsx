@@ -1152,6 +1152,8 @@ Download and install it now, or open the release page?`,
 
   // Timer widget handlers
   const handleTimer = useCallback(() => {
+    // Timer and voting share the same floating corner; keep only one open.
+    setVotingOpen(false);
     setTimerOpen(true);
   }, []);
 
@@ -1161,6 +1163,7 @@ Download and install it now, or open the release page?`,
 
   // Voting widget handlers
   const handleVoting = useCallback(() => {
+    setTimerOpen(false);
     setVotingOpen(true);
   }, []);
 

@@ -1,11 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
+import {
+  MAX_POLL_OPTIONS,
+  MIN_POLL_OPTIONS,
+  createPoll,
+  nextOptionId,
+  parseStoredPoll,
+  pollLeaders,
+  pollPercent,
+  pollReducer,
+  pollTotalVotes,
+  serializePoll,
+} from "../desktop/poll";
 
-type VoteOption = {
-  id: string;
-  text: string;
-  votes: number;
-  voters: string[]; // user initials/ids
-};
+const STORAGE_KEY = "ocawhiteboard.voting.v1";
 
 type Props = {
   onClose: () => void;
@@ -13,83 +20,101 @@ type Props = {
   initialOptions?: string[];
 };
 
-export function VotingWidget({ onClose, initialQuestion = "", initialOptions = ["Yes", "No"] }: Props) {
-  const [question, setQuestion] = useState(initialQuestion);
-  const [options, setOptions] = useState<VoteOption[]>(
-    initialOptions.map((text, i) => ({
-      id: `opt-${i}-${Date.now()}`,
-      text,
-      votes: 0,
-      voters: [],
-    }))
-  );
+function loadStoredPoll() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return parseStoredPoll(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredPoll(state: ReturnType<typeof createPoll>): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STORAGE_KEY, serializePoll(state));
+    }
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function VotingWidget({
+  onClose,
+  initialQuestion = "",
+  initialOptions = ["Yes", "No"],
+}: Props) {
+  const [state, dispatch] = useReducer(pollReducer, null, () => {
+    return loadStoredPoll() ?? createPoll(initialQuestion, initialOptions);
+  });
   const [isEditing, setIsEditing] = useState(false);
-  const [showResults, setShowResults] = useState(true);
-  const [userId] = useState(() => `user-${Math.random().toString(36).slice(2, 6)}`);
-  const [hasVoted, setHasVoted] = useState(false);
-  const [votedOptionId, setVotedOptionId] = useState<string | null>(null);
+  const [focusTarget, setFocusTarget] = useState<"question" | string | null>(null);
   const questionInputRef = useRef<HTMLInputElement>(null);
-  const optionInputRefs = useRef<HTMLInputElement[]>([]);
+  const optionInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  const totalVotes = options.reduce((sum, opt) => sum + opt.votes, 0);
-  const maxVotes = Math.max(...options.map((opt) => opt.votes), 1);
+  // Persist the poll so closing/reopening the widget (or the app) keeps votes.
+  useEffect(() => {
+    saveStoredPoll(state);
+  }, [state]);
 
-  const addOption = () => {
-    if (options.length >= 10) return;
-    const newOption: VoteOption = {
-      id: `opt-${Date.now()}`,
-      text: "",
-      votes: 0,
-      voters: [],
-    };
-    setOptions([...options, newOption]);
-    setTimeout(() => {
-      optionInputRefs.current[options.length]?.focus();
-    }, 0);
-  };
-
-  const removeOption = (id: string) => {
-    if (options.length <= 2) return;
-    setOptions(options.filter((opt) => opt.id !== id));
-  };
-
-  const updateOption = (id: string, text: string) => {
-    setOptions(options.map((opt) => (opt.id === id ? { ...opt, text } : opt)));
-  };
-
-  const handleVote = (optionId: string) => {
-    if (hasVoted) return;
-    setOptions(
-      options.map((opt) =>
-        opt.id === optionId
-          ? { ...opt, votes: opt.votes + 1, voters: [...opt.voters, userId] }
-          : opt
-      )
-    );
-    setHasVoted(true);
-    setVotedOptionId(optionId);
-  };
-
-  const resetVotes = () => {
-    setOptions(options.map((opt) => ({ ...opt, votes: 0, voters: [] })));
-    setHasVoted(false);
-    setVotedOptionId(null);
-  };
-
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.target instanceof HTMLInputElement) return;
-    if (e.key === "Escape") onClose();
-  };
+  // Focus the edit target after it renders.
+  useEffect(() => {
+    if (!isEditing || !focusTarget) return;
+    if (focusTarget === "question") {
+      questionInputRef.current?.focus();
+      questionInputRef.current?.select();
+    } else {
+      const input = optionInputRefs.current[focusTarget];
+      input?.focus();
+      input?.select();
+    }
+    setFocusTarget(null);
+  }, [isEditing, focusTarget, state.options.length]);
 
   useEffect(() => {
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      if (isEditing) {
+        setIsEditing(false);
+        setFocusTarget(null);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isEditing, onClose]);
 
-  const getBarWidth = (votes: number) => (votes / maxVotes) * 100;
+  const startEditing = (target: "question" | string = "question") => {
+    setIsEditing(true);
+    setFocusTarget(target);
+  };
+
+  const doneEditing = () => {
+    setIsEditing(false);
+    setFocusTarget(null);
+  };
+
+  const addOption = () => {
+    if (state.options.length >= MAX_POLL_OPTIONS) return;
+    const id = nextOptionId(state.options);
+    dispatch({ type: "addOption", id });
+    startEditing(id);
+  };
+
+  const handleEditKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      doneEditing();
+    }
+  };
+
+  const totalVotes = pollTotalVotes(state.options);
+  const leaders = state.showResults ? pollLeaders(state.options) : [];
 
   return (
-    <div className="voting-widget" role="region" aria-label="Voting widget">
+    <div className="voting-widget" role="region" aria-label="Voting / polling">
       <div className="voting-header">
         <div className="voting-question-area">
           {isEditing ? (
@@ -97,47 +122,63 @@ export function VotingWidget({ onClose, initialQuestion = "", initialOptions = [
               ref={questionInputRef}
               type="text"
               className="voting-question-input"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onBlur={() => setIsEditing(false)}
-              onKeyDown={(e) => e.key === "Enter" && setIsEditing(false)}
+              value={state.question}
+              onChange={(e) => dispatch({ type: "setQuestion", question: e.target.value })}
+              onKeyDown={handleEditKeyDown}
               placeholder="Enter your question..."
-              autoFocus
+              aria-label="Poll question"
             />
           ) : (
-            <h3 className="voting-question" onDoubleClick={() => setIsEditing(true)}>
-              {question || "Click to set question"}
+            <h3
+              className={`voting-question ${state.question ? "" : "placeholder"}`}
+              onClick={() => startEditing("question")}
+              title="Click to edit question"
+            >
+              {state.question || "Click to set question"}
             </h3>
           )}
           <button
-            className="voting-edit-btn"
-            onClick={() => setIsEditing(!isEditing)}
-            title={isEditing ? "Done editing" : "Edit question"}
-            aria-label={isEditing ? "Done editing" : "Edit question"}
+            type="button"
+            className={`voting-edit-btn ${isEditing ? "active" : ""}`}
+            onClick={() => (isEditing ? doneEditing() : startEditing("question"))}
+            title={isEditing ? "Done editing (Enter)" : "Edit question & options"}
+            aria-label={isEditing ? "Done editing" : "Edit question and options"}
+            aria-pressed={isEditing}
           >
             {isEditing ? "✓" : "✎"}
           </button>
         </div>
         <div className="voting-header-actions">
+          {!isEditing && (
+            <>
+              <button
+                type="button"
+                className={`voting-btn ${state.showResults ? "active" : ""}`}
+                onClick={() => dispatch({ type: "toggleResults" })}
+                title={state.showResults ? "Hide results" : "Show results"}
+                aria-label={state.showResults ? "Hide results" : "Show results"}
+                aria-pressed={!state.showResults}
+              >
+                {state.showResults ? "👁" : "🙈"}
+              </button>
+              <button
+                type="button"
+                className="voting-btn"
+                onClick={() => dispatch({ type: "resetVotes" })}
+                title="Reset all votes"
+                aria-label="Reset all votes"
+                disabled={totalVotes === 0}
+              >
+                ↻
+              </button>
+            </>
+          )}
           <button
-            className="voting-btn"
-            onClick={() => setShowResults(!showResults)}
-            title={showResults ? "Hide results" : "Show results"}
-          >
-            {showResults ? "📊" : "🙈"}
-          </button>
-          <button
-            className="voting-btn"
-            onClick={resetVotes}
-            title="Reset all votes"
-            disabled={totalVotes === 0}
-          >
-            ↻
-          </button>
-          <button
+            type="button"
             className="voting-btn voting-btn-close"
             onClick={onClose}
-            title="Close"
+            title="Close (Esc)"
+            aria-label="Close voting"
           >
             ✕
           </button>
@@ -145,105 +186,141 @@ export function VotingWidget({ onClose, initialQuestion = "", initialOptions = [
       </div>
 
       <div className="voting-options">
-        {options.map((option, index) => (
-          <div key={option.id} className={`voting-option ${hasVoted && votedOptionId === option.id ? "voted" : ""} ${hasVoted && votedOptionId !== option.id ? "disabled" : ""}`}>
-            <div className="voting-option-main">
-              {isEditing ? (
-                <input
-                  ref={(el) => { if (el) optionInputRefs.current[index] = el; }}
-                  type="text"
-                  className="voting-option-input"
-                  value={option.text}
-                  onChange={(e) => updateOption(option.id, e.target.value)}
-                  onBlur={() => {}}
-                  placeholder={`Option ${index + 1}`}
-                  disabled={hasVoted}
-                />
-              ) : (
-                <span className="voting-option-text" onDoubleClick={() => setIsEditing(true)}>
-                  {option.text || `Option ${index + 1}`}
-                </span>
-              )}
+        {state.options.map((option, index) => {
+          const label = option.text || `Option ${index + 1}`;
+          const percent = pollPercent(option.votes, totalVotes);
+          const leading = !isEditing && leaders.includes(option.id);
+          return (
+            <div
+              key={option.id}
+              className={`voting-option ${leading ? "leading" : ""} ${isEditing ? "editing" : ""}`}
+            >
+              <div className="voting-option-main">
+                {isEditing ? (
+                  <input
+                    ref={(el) => {
+                      optionInputRefs.current[option.id] = el;
+                    }}
+                    type="text"
+                    className="voting-option-input"
+                    value={option.text}
+                    onChange={(e) =>
+                      dispatch({ type: "updateOption", id: option.id, text: e.target.value })
+                    }
+                    onKeyDown={handleEditKeyDown}
+                    placeholder={`Option ${index + 1}`}
+                    aria-label={`Option ${index + 1} text`}
+                  />
+                ) : (
+                  <span
+                    className="voting-option-text"
+                    onDoubleClick={() => startEditing(option.id)}
+                    title="Double-click to edit"
+                  >
+                    {label}
+                  </span>
+                )}
+                {!isEditing && leading && (
+                  <span className="voting-leader-badge">
+                    {leaders.length > 1 ? "Tied" : "Leading"}
+                  </span>
+                )}
+                {isEditing && (
+                  <button
+                    type="button"
+                    className="voting-remove-btn"
+                    onClick={() => dispatch({ type: "removeOption", id: option.id })}
+                    disabled={state.options.length <= MIN_POLL_OPTIONS}
+                    title="Remove option"
+                    aria-label={`Remove ${label}`}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
               {!isEditing && (
-                <button
-                  className="voting-remove-btn"
-                  onClick={() => removeOption(option.id)}
-                  disabled={options.length <= 2 || hasVoted}
-                  aria-label="Remove option"
-                >
-                  ✕
-                </button>
+                <>
+                  {state.showResults && (
+                    <div className="voting-results">
+                      <div className="voting-bar-container">
+                        <div
+                          className={`voting-bar ${leading ? "leading" : ""}`}
+                          style={{ width: `${percent}%` }}
+                          role="progressbar"
+                          aria-label={`${label} votes`}
+                          aria-valuenow={Math.round(percent)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        />
+                      </div>
+                      <span className="voting-count">
+                        {option.votes} {option.votes === 1 ? "vote" : "votes"} ·{" "}
+                        {Math.round(percent)}%
+                      </span>
+                    </div>
+                  )}
+                  <div className="voting-vote-row">
+                    <button
+                      type="button"
+                      className="voting-vote-btn"
+                      onClick={() => dispatch({ type: "vote", id: option.id, delta: 1 })}
+                      aria-label={`Add vote for ${label}`}
+                    >
+                      Vote
+                    </button>
+                    <button
+                      type="button"
+                      className="voting-unvote-btn"
+                      onClick={() => dispatch({ type: "vote", id: option.id, delta: -1 })}
+                      disabled={option.votes === 0}
+                      title="Remove one vote"
+                      aria-label={`Remove one vote for ${label}`}
+                    >
+                      −
+                    </button>
+                  </div>
+                </>
               )}
             </div>
-
-            {showResults && totalVotes > 0 && (
-              <div className="voting-results">
-                <div className="voting-bar-container">
-                  <div
-                    className="voting-bar"
-                    style={{ width: `${getBarWidth(option.votes)}%` }}
-                    role="progressbar"
-                    aria-valuenow={option.votes}
-                    aria-valuemin={0}
-                    aria-valuemax={totalVotes}
-                  />
-                </div>
-                <span className="voting-count">
-                  {option.votes} {option.votes === 1 ? "vote" : "votes"}
-                  {totalVotes > 0 && (
-                    <>
-                      {" "}
-                      ({(option.votes / totalVotes * 100).toFixed(0)}%)
-                    </>
-                  )}
-                </span>
-              </div>
-            )}
-
-            {!showResults && totalVotes > 0 && (
-              <div className="voting-hidden">
-                <span>🙈 Hidden</span>
-              </div>
-            )}
-
-            {!hasVoted && (
-              <button
-                className="voting-vote-btn"
-                onClick={() => handleVote(option.id)}
-                disabled={hasVoted}
-                aria-label={`Vote for ${option.text || `Option ${index + 1}`}`}
-              >
-                Vote
-              </button>
-            )}
-
-            {hasVoted && votedOptionId === option.id && (
-              <span className="voting-voted-badge">✓ You voted</span>
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      {!isEditing && options.length < 10 && (
-        <button className="voting-add-option" onClick={addOption} disabled={hasVoted}>
-          + Add Option
-        </button>
+      {(isEditing || state.options.length < MAX_POLL_OPTIONS) && (
+        <div className="voting-edit-actions">
+          {state.options.length < MAX_POLL_OPTIONS && (
+            <button type="button" className="voting-add-option" onClick={addOption}>
+              + Add Option
+            </button>
+          )}
+          {isEditing && (
+            <button type="button" className="voting-done-btn" onClick={doneEditing}>
+              ✓ Done
+            </button>
+          )}
+        </div>
       )}
 
       <div className="voting-footer">
-        <div className="voting-stats">
+        <div className="voting-stats" aria-live="polite">
           {totalVotes > 0 ? (
-            <>
-              <span>{totalVotes} {totalVotes === 1 ? "vote" : "votes"} cast</span>
-              {hasVoted && <span className="voting-your-vote">• Your vote counted</span>}
-            </>
+            <span>
+              {totalVotes} {totalVotes === 1 ? "vote" : "votes"} cast
+            </span>
           ) : (
             <span>No votes yet</span>
           )}
         </div>
         <div className="voting-shortcuts">
-          <kbd>Esc</kbd> Close
-          {isEditing && <><kbd>Enter</kbd> Save</>}
+          <span>
+            <kbd>Esc</kbd> {isEditing ? "Done" : "Close"}
+          </span>
+          {isEditing && (
+            <span>
+              <kbd>Enter</kbd> Done
+            </span>
+          )}
         </div>
       </div>
     </div>

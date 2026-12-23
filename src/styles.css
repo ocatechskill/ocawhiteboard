@@ -2821,7 +2821,7 @@ body {
   border-radius: 12px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
   overflow: hidden;
-  transition: all 0.2s ease;
+  transition: width 0.2s ease;
   font-family: ui-monospace, Consolas, monospace;
 }
 
@@ -2834,8 +2834,14 @@ body {
 }
 
 @keyframes timerFlash {
-  0%, 100% { border-color: #e4e4e7; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12); }
-  50% { border-color: #dc2626; box-shadow: 0 0 24px rgba(220, 38, 38, 0.4); }
+  0%, 100% {
+    border-color: #e4e4e7;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+  }
+  50% {
+    border-color: #dc2626;
+    box-shadow: 0 0 24px rgba(220, 38, 38, 0.4);
+  }
 }
 
 .timer-widget.finished {
@@ -2846,7 +2852,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 10px 12px 10px 16px;
   border-bottom: 1px solid #e4e4e7;
   background: #fafafa;
 }
@@ -2867,22 +2873,6 @@ body {
   color: #27272a;
 }
 
-.timer-presets-toggle {
-  font-size: 11px;
-  padding: 2px 8px;
-  border: 1px solid #e4e4e7;
-  border-radius: 4px;
-  background: #fff;
-  color: #52525b;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.timer-presets-toggle:hover {
-  background: #f4f4f5;
-  color: #18181b;
-}
-
 .timer-controls {
   display: flex;
   gap: 4px;
@@ -2897,7 +2887,7 @@ body {
   border-radius: 6px;
   background: transparent;
   color: #52525b;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -2919,7 +2909,7 @@ body {
 
 .timer-display {
   position: relative;
-  padding: 24px 16px;
+  padding: 20px 16px 24px;
   text-align: center;
   background: linear-gradient(135deg, #f8fafc 0%, #fff 100%);
 }
@@ -2942,12 +2932,35 @@ body {
   animation: timerPulse 1s ease infinite;
 }
 
-@keyframes timerPulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.6; }
+.timer-time.finished {
+  color: #dc2626;
 }
 
-.timer-time.finished {
+@keyframes timerPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.timer-status {
+  margin-top: 8px;
+  min-height: 14px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.timer-status.running {
+  color: #2563eb;
+}
+
+.timer-status.finished {
   color: #dc2626;
 }
 
@@ -2958,22 +2971,21 @@ body {
   right: 0;
   height: 4px;
   background: #e4e4e7;
-  border-radius: 0 0 12px 12px;
   overflow: hidden;
 }
 
 .timer-progress-fill {
   height: 100%;
+  width: 0%;
   background: linear-gradient(90deg, #2563eb, #3b82f6);
-  border-radius: 0 0 12px 12px;
-  transition: width 0.1s linear;
-  width: var(--progress, 0%);
+  transition: width 0.15s linear;
 }
 
 .timer-main-controls {
   display: flex;
+  align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
   padding: 16px;
   border-top: 1px solid #e4e4e7;
 }
@@ -2987,7 +2999,7 @@ body {
   border-radius: 50%;
   background: #f4f4f5;
   color: #18181b;
-  font-size: 24px;
+  font-size: 22px;
   cursor: pointer;
   transition: all 0.15s ease;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
@@ -2998,11 +3010,6 @@ body {
   transform: scale(1.05);
 }
 
-.timer-btn-main:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .timer-btn-main.running {
   background: #dc2626;
   color: #fff;
@@ -3010,16 +3017,61 @@ body {
 }
 
 @keyframes timerRunningPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
-  50% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0); }
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(220, 38, 38, 0);
+  }
+}
+
+.timer-quick-btn {
+  height: 40px;
+  min-width: 40px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid #e4e4e7;
+  border-radius: 20px;
+  background: #fff;
+  color: #3f3f46;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.timer-btn-icon {
+  width: 40px;
+  padding: 0;
+  font-size: 17px;
+}
+
+.timer-quick-btn:hover:not(:disabled) {
+  background: #f4f4f5;
+  border-color: #d4d4d8;
+  color: #18181b;
+}
+
+.timer-quick-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .timer-expand-hint {
   display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
   text-align: center;
-  padding: 8px 16px;
+  padding: 0 16px 12px;
   color: #71717a;
-  font-size: 12px;
+  font: inherit;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -3028,61 +3080,29 @@ body {
 }
 
 .timer-expanded {
-  padding: 0 16px 16px;
+  padding: 0 16px 14px;
   border-top: 1px solid #e4e4e7;
 }
 
-.timer-duration-input {
-  padding: 12px 0;
-}
-
-.timer-duration-input label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: #3f3f46;
-}
-
-.timer-duration-input input {
-  width: 80px;
-  padding: 6px 10px;
-  border: 1px solid #e4e4e7;
-  border-radius: 6px;
-  background: #fff;
-  color: #18181b;
-  font: inherit;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.timer-duration-input input:focus {
-  outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
-}
-
 .timer-presets {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
-  padding: 8px 0;
+  padding: 12px 0 4px;
 }
 
 .timer-preset-btn {
-  flex: 1;
-  min-width: 60px;
-  padding: 8px 12px;
+  padding: 7px 4px;
   border: 1px solid #e4e4e7;
   border-radius: 8px;
   background: #fff;
   color: #3f3f46;
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
+  white-space: nowrap;
 }
 
 .timer-preset-btn:hover:not(:disabled) {
@@ -3102,30 +3122,98 @@ body {
   cursor: not-allowed;
 }
 
+.timer-duration-input {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0 4px;
+}
+
+.timer-duration-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #71717a;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.timer-duration-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timer-duration-fields label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #71717a;
+}
+
+.timer-duration-fields input {
+  width: 52px;
+  padding: 6px;
+  border: 1px solid #e4e4e7;
+  border-radius: 6px;
+  background: #fff;
+  color: #18181b;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.timer-duration-fields input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.timer-duration-fields input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.timer-duration-fields label span {
+  font-size: 10px;
+}
+
 .timer-shortcuts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 0;
+  gap: 6px 10px;
+  padding: 10px 0 0;
   color: #71717a;
-  font-size: 11px;
+  font-size: 10px;
   font-family: ui-monospace, Consolas, monospace;
 }
 
+.timer-shortcuts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .timer-shortcuts kbd {
-  padding: 2px 6px;
+  padding: 2px 5px;
   border: 1px solid #e4e4e7;
   border-radius: 4px;
   background: #fafafa;
   color: #52525b;
+  font-size: 10px;
 }
 
-/* Dark mode for timer */
 @media (prefers-color-scheme: dark) {
   .timer-widget {
     background: #1e1e1e;
     border-color: #3f3f46;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  }
+
+  .timer-widget.finished {
+    border-color: #dc2626;
   }
 
   .timer-header {
@@ -3135,17 +3223,6 @@ body {
 
   .timer-label {
     color: #f4f4f5;
-  }
-
-  .timer-presets-toggle {
-    border-color: #3f3f46;
-    background: #1e1e1e;
-    color: #d4d4d8;
-  }
-
-  .timer-presets-toggle:hover {
-    background: #2e2e2e;
-    color: #fafafa;
   }
 
   .timer-btn {
@@ -3170,6 +3247,27 @@ body {
     color: #f4f4f5;
   }
 
+  .timer-time.warning {
+    color: #fbbf24;
+  }
+
+  .timer-time.critical,
+  .timer-time.finished {
+    color: #f87171;
+  }
+
+  .timer-status {
+    color: #a1a1aa;
+  }
+
+  .timer-status.running {
+    color: #60a5fa;
+  }
+
+  .timer-status.finished {
+    color: #f87171;
+  }
+
   .timer-progress-bar {
     background: #3f3f46;
   }
@@ -3187,6 +3285,18 @@ body {
     background: #3f3f46;
   }
 
+  .timer-quick-btn {
+    border-color: #3f3f46;
+    background: #1e1e1e;
+    color: #d4d4d8;
+  }
+
+  .timer-quick-btn:hover:not(:disabled) {
+    background: #2e2e2e;
+    border-color: #52525b;
+    color: #fafafa;
+  }
+
   .timer-expand-hint {
     color: #a1a1aa;
   }
@@ -3199,17 +3309,21 @@ body {
     border-color: #3f3f46;
   }
 
-  .timer-duration-input label {
-    color: #d4d4d8;
+  .timer-duration-label {
+    color: #a1a1aa;
   }
 
-  .timer-duration-input input {
+  .timer-duration-fields label {
+    color: #a1a1aa;
+  }
+
+  .timer-duration-fields input {
     border-color: #3f3f46;
     background: #1e1e1e;
     color: #f4f4f5;
   }
 
-  .timer-duration-input input:focus {
+  .timer-duration-fields input:focus {
     border-color: #2563eb;
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
   }
@@ -3230,6 +3344,10 @@ body {
     border-color: #2563eb;
     background: #2563eb;
     color: #fff;
+  }
+
+  .timer-shortcuts {
+    color: #a1a1aa;
   }
 
   .timer-shortcuts kbd {
@@ -3264,6 +3382,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid #e4e4e7;
   background: #fafafa;
@@ -3273,11 +3392,13 @@ body {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
 .voting-question {
+  flex: 1;
+  min-width: 0;
   font-size: 15px;
   font-weight: 600;
   color: #18181b;
@@ -3288,8 +3409,23 @@ body {
   cursor: pointer;
 }
 
+.voting-question:hover {
+  color: #2563eb;
+}
+
+.voting-question.placeholder {
+  color: #a1a1aa;
+  font-weight: 500;
+  font-style: italic;
+}
+
+.voting-question.placeholder:hover {
+  color: #2563eb;
+}
+
 .voting-question-input {
   flex: 1;
+  min-width: 0;
   padding: 6px 10px;
   border: 1px solid #2563eb;
   border-radius: 6px;
@@ -3301,6 +3437,7 @@ body {
 }
 
 .voting-edit-btn {
+  flex: none;
   width: 28px;
   height: 28px;
   display: grid;
@@ -3319,9 +3456,16 @@ body {
   color: #18181b;
 }
 
+.voting-edit-btn.active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+
 .voting-header-actions {
   display: flex;
   gap: 4px;
+  flex: none;
 }
 
 .voting-btn {
@@ -3341,6 +3485,11 @@ body {
 .voting-btn:hover:not(:disabled) {
   background: #f4f4f5;
   color: #18181b;
+}
+
+.voting-btn.active {
+  background: #eff6ff;
+  color: #2563eb;
 }
 
 .voting-btn:disabled {
@@ -3378,30 +3527,46 @@ body {
   background: #f4f4f5;
 }
 
-.voting-option.voted {
-  border-color: #2563eb;
-  background: #eff6ff;
+.voting-option.leading {
+  border-color: #22c55e;
+  background: #f0fdf4;
 }
 
-.voting-option.disabled {
-  opacity: 0.6;
+.voting-option.editing {
+  background: #fff;
 }
 
 .voting-option-main {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .voting-option-text {
   flex: 1;
+  min-width: 0;
   font-size: 14px;
   color: #27272a;
-  cursor: pointer;
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+
+.voting-leader-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .voting-option-input {
   flex: 1;
+  min-width: 0;
   padding: 6px 10px;
   border: 1px solid #e4e4e7;
   border-radius: 6px;
@@ -3418,6 +3583,7 @@ body {
 }
 
 .voting-remove-btn {
+  flex: none;
   width: 24px;
   height: 24px;
   display: grid;
@@ -3444,8 +3610,7 @@ body {
 .voting-results {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 4px;
+  gap: 4px;
 }
 
 .voting-bar-container {
@@ -3462,22 +3627,24 @@ body {
   transition: width 0.3s ease;
 }
 
+.voting-bar.leading {
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+}
+
 .voting-count {
   font-size: 12px;
   color: #71717a;
   font-variant-numeric: tabular-nums;
 }
 
-.voting-hidden {
-  text-align: center;
-  padding: 8px;
-  color: #a1a1aa;
-  font-size: 13px;
-  font-style: italic;
+.voting-vote-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
 }
 
 .voting-vote-btn {
-  width: 100%;
+  flex: 1;
   padding: 10px 16px;
   border: 1px solid #2563eb;
   border-radius: 8px;
@@ -3500,21 +3667,38 @@ body {
   cursor: not-allowed;
 }
 
-.voting-voted-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 10px;
-  background: #dcfce7;
-  color: #166534;
-  font-size: 13px;
-  font-weight: 600;
+.voting-unvote-btn {
+  width: 38px;
+  padding: 0;
+  border: 1px solid #e4e4e7;
   border-radius: 8px;
+  background: #fff;
+  color: #52525b;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.voting-unvote-btn:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.voting-unvote-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.voting-edit-actions {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 12px;
 }
 
 .voting-add-option {
-  width: 100%;
+  flex: 1;
   padding: 12px;
   border: 2px dashed #d4d4d8;
   border-radius: 10px;
@@ -3538,11 +3722,32 @@ body {
   cursor: not-allowed;
 }
 
+.voting-done-btn {
+  padding: 10px 16px;
+  border: 1px solid #2563eb;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.voting-done-btn:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
 .voting-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
   border-top: 1px solid #e4e4e7;
   background: #fafafa;
 }
@@ -3552,12 +3757,7 @@ body {
   color: #71717a;
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.voting-your-vote {
-  color: #166534;
-  font-weight: 500;
+  gap: 8px;
 }
 
 .voting-shortcuts {
@@ -3568,6 +3768,12 @@ body {
   font-family: ui-monospace, Consolas, monospace;
 }
 
+.voting-shortcuts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .voting-shortcuts kbd {
   padding: 2px 6px;
   border: 1px solid #e4e4e7;
@@ -3576,7 +3782,6 @@ body {
   color: #52525b;
 }
 
-/* Dark mode for voting */
 @media (prefers-color-scheme: dark) {
   .voting-widget {
     background: #1e1e1e;
@@ -3591,6 +3796,10 @@ body {
 
   .voting-question {
     color: #f4f4f5;
+  }
+
+  .voting-question.placeholder {
+    color: #71717a;
   }
 
   .voting-question-input {
@@ -3608,6 +3817,12 @@ body {
     color: #fafafa;
   }
 
+  .voting-edit-btn.active {
+    background: #172a4a;
+    border-color: #2563eb;
+    color: #60a5fa;
+  }
+
   .voting-btn {
     color: #d4d4d8;
   }
@@ -3615,6 +3830,11 @@ body {
   .voting-btn:hover:not(:disabled) {
     background: #2e2e2e;
     color: #fafafa;
+  }
+
+  .voting-btn.active {
+    background: #172a4a;
+    color: #60a5fa;
   }
 
   .voting-btn-close:hover {
@@ -3632,13 +3852,22 @@ body {
     background: #2e2e2e;
   }
 
-  .voting-option.voted {
-    border-color: #2563eb;
-    background: #172a4a;
+  .voting-option.leading {
+    border-color: #16a34a;
+    background: #12271a;
+  }
+
+  .voting-option.editing {
+    background: #1e1e1e;
   }
 
   .voting-option-text {
     color: #e4e4e7;
+  }
+
+  .voting-leader-badge {
+    background: #14532d;
+    color: #4ade80;
   }
 
   .voting-option-input {
@@ -3658,64 +3887,68 @@ body {
 
   .voting-remove-btn:hover:not(:disabled) {
     background: #3a1a1a;
-    color: #f87171.
+    color: #f87171;
   }
 
   .voting-bar-container {
-    background: #3f3f46.
+    background: #3f3f46;
   }
 
   .voting-count {
-    color: #a1a1aa.
+    color: #a1a1aa;
   }
 
-  .voting-hidden {
-    color: #71717a.
+  .voting-unvote-btn {
+    border-color: #3f3f46;
+    background: #1e1e1e;
+    color: #d4d4d8;
   }
 
-  .voting-vote-btn {
-    border-color: #2563eb.
-    background: #2563eb.
-  }
-
-  .voting-vote-btn:hover:not(:disabled) {
-    background: #1d4ed8.
-    border-color: #1d4ed8.
-  }
-
-  .voting-voted-badge {
-    background: #14532d.
-    color: #4ade80.
+  .voting-unvote-btn:hover:not(:disabled) {
+    background: #3a1a1a;
+    border-color: #7f1d1d;
+    color: #f87171;
   }
 
   .voting-add-option {
-    border-color: #52525b.
-    color: #a1a1aa.
+    border-color: #52525b;
+    color: #a1a1aa;
   }
 
   .voting-add-option:hover:not(:disabled) {
-    border-color: #2563eb.
-    background: #172a4a.
-    color: #60a5fa.
+    border-color: #2563eb;
+    background: #172a4a;
+    color: #60a5fa;
+  }
+
+  .voting-done-btn {
+    border-color: #2563eb;
+    background: #2563eb;
+    color: #fff;
+  }
+
+  .voting-done-btn:hover {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
   }
 
   .voting-footer {
-    border-color: #3f3f46.
-    background: #27272a.
+    border-color: #3f3f46;
+    background: #27272a;
   }
 
   .voting-stats {
-    color: #a1a1aa.
+    color: #a1a1aa;
   }
 
-  .voting-your-vote {
-    color: #4ade80.
+  .voting-shortcuts {
+    color: #a1a1aa;
   }
 
   .voting-shortcuts kbd {
-    border-color: #3f3f46.
-    background: #1e1e1e.
-    color: #a1a1aa.
+    border-color: #3f3f46;
+    background: #1e1e1e;
+    color: #a1a1aa;
   }
 }
 
