@@ -19,6 +19,44 @@ export const TIMER_PRESETS: TimerPreset[] = [
 
 export type TimerPhase = "normal" | "warning" | "critical" | "finished";
 
+export type TimerPreferences = {
+  expanded: boolean;
+  hideWhenFinished: boolean;
+};
+
+export const DEFAULT_TIMER_PREFERENCES: TimerPreferences = {
+  expanded: false,
+  hideWhenFinished: false,
+};
+
+export function normalizeTimerPreferences(raw: unknown): TimerPreferences {
+  const record =
+    raw && typeof raw === "object" ? (raw as { expanded?: unknown; hideWhenFinished?: unknown }) : {};
+  return {
+    expanded: record.expanded === true,
+    hideWhenFinished: record.hideWhenFinished === true,
+  };
+}
+
+export function serializeTimerPreferences(preferences: TimerPreferences): string {
+  return JSON.stringify({
+    version: 1,
+    expanded: Boolean(preferences.expanded),
+    hideWhenFinished: Boolean(preferences.hideWhenFinished),
+  });
+}
+
+export function parseTimerPreferences(raw: string | null): TimerPreferences | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return normalizeTimerPreferences(parsed);
+  } catch {
+    return null;
+  }
+}
+
 export type TimerState = {
   duration: number;
   remaining: number;

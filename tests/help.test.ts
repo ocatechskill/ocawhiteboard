@@ -20,10 +20,15 @@ describe("help documentation", () => {
     expect(help).toContain("Timer");
     expect(help).toContain("Space starts or pauses");
     expect(help).toContain("+1 min");
-    expect(help).toContain("dragging its header");
+    expect(help).toContain("Hide timer when time is up");
     expect(help).toContain("Voting / polling");
     expect(help).toContain("+ Add Option");
+    expect(help).toContain("New poll");
     expect(help).toContain("Insert results to board");
+    expect(help).toContain("Copy Markdown");
+    expect(help).toContain("Copy CSV");
+    expect(help).toContain("Drag a widget by its header");
+    expect(help).toContain("arrow keys");
     expect(help).toContain("saved locally");
 
     const custom = classroomHelpText({ timer: "Alt+T", voting: "Alt+V" });

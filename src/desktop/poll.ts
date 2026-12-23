@@ -23,6 +23,7 @@ export type PollAction =
   | { type: "removeOption"; id: string }
   | { type: "vote"; id: string; delta: 1 | -1 }
   | { type: "resetVotes" }
+  | { type: "newPoll"; now: number }
   | { type: "toggleResults" };
 
 function cleanText(value: unknown): string {
@@ -152,6 +153,8 @@ export function pollReducer(state: PollState, action: PollAction): PollState {
       if (state.options.every((option) => option.votes === 0)) return state;
       return { ...state, options: state.options.map((option) => ({ ...option, votes: 0 })) };
     }
+    case "newPoll":
+      return createPoll("", DEFAULT_POLL_OPTIONS, action.now);
     case "toggleResults":
       return { ...state, showResults: !state.showResults };
     default:
@@ -182,6 +185,29 @@ export function pollOptionLabel(option: PollOption, index: number): string {
   return text || `Option ${index + 1}`;
 }
 
+function pollLeaderNames(state: PollState): string[] {
+  return pollLeaders(state.options).map((id) => {
+    const index = state.options.findIndex((option) => option.id === id);
+    const option = state.options[index];
+    return option ? pollOptionLabel(option, index) : id;
+  });
+}
+
+function singleLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+/** Escape a value for a Markdown table cell. */
+function markdownCell(value: string): string {
+  return singleLine(value).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+}
+
+/** Escape a value for a CSV field. */
+function csvCell(value: string): string {
+  const text = value.replace(/\r\n?/g, "\n");
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
 /** Multi-line poll summary suitable for inserting as a text element on the board. */
 export function formatPollResults(state: PollState): string {
   const question = state.question.trim();
@@ -198,15 +224,51 @@ export function formatPollResults(state: PollState): string {
 
   lines.push(`Total: ${total} ${total === 1 ? "vote" : "votes"}`);
 
-  const leaders = pollLeaders(state.options);
+  const leaders = pollLeaderNames(state);
   if (leaders.length > 0) {
-    const names = leaders.map((id) => {
-      const index = state.options.findIndex((option) => option.id === id);
-      const option = state.options[index];
-      return option ? pollOptionLabel(option, index) : id;
-    });
-    lines.push(leaders.length === 1 ? `Winner: ${names[0]}` : `Tie: ${names.join(", ")}`);
+    lines.push(leaders.length === 1 ? `Winner: ${leaders[0]}` : `Tie: ${leaders.join(", ")}`);
   }
 
   return lines.join("\n");
+}
+
+/** Markdown report of the poll results for copying into notes or documents. */
+export function formatPollMarkdown(state: PollState): string {
+  const question = singleLine(state.question);
+  const total = pollTotalVotes(state.options);
+  const lines = [
+    question ? `## Poll: ${question}` : "## Poll results",
+    "",
+    "| Option | Votes | Share |",
+    "| --- | ---: | ---: |",
+  ];
+
+  state.options.forEach((option, index) => {
+    const votes = cleanVotes(option.votes);
+    const percent = Math.round(pollPercent(votes, total));
+    lines.push(`| ${markdownCell(pollOptionLabel(option, index))} | ${votes} | ${percent}% |`);
+  });
+
+  lines.push("", `**Total:** ${total} ${total === 1 ? "vote" : "votes"}`);
+  const leaders = pollLeaderNames(state);
+  if (leaders.length > 0) {
+    lines.push(leaders.length === 1 ? `**Winner:** ${leaders[0]}` : `**Tie:** ${leaders.join(", ")}`);
+  }
+
+  return lines.join("\n");
+}
+
+/** CSV export of the poll results (one row per option) for spreadsheets. */
+export function formatPollCsv(state: PollState): string {
+  const question = state.question.trim();
+  const total = pollTotalVotes(state.options);
+  const rows: string[][] = [["Question", "Option", "Votes", "Percent"]];
+
+  state.options.forEach((option, index) => {
+    const votes = cleanVotes(option.votes);
+    const percent = Math.round(pollPercent(votes, total));
+    rows.push([question, pollOptionLabel(option, index), String(votes), String(percent)]);
+  });
+
+  return rows.map((row) => row.map(csvCell).join(",")).join("\n");
 }

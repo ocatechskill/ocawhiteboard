@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useState } from "react";
 import {
+  DEFAULT_TIMER_PREFERENCES,
   TIMER_ADD_SECONDS,
   TIMER_MAX_SECONDS,
   TIMER_PRESETS,
@@ -7,14 +8,18 @@ import {
   createTimerState,
   formatTime,
   parseTimerDuration,
+  parseTimerPreferences,
   serializeTimerDuration,
+  serializeTimerPreferences,
   timerPhase,
   timerProgress,
   timerReducer,
+  type TimerPreferences,
 } from "../desktop/timer";
 import { useWidgetDrag } from "./useWidgetDrag";
 
 const STORAGE_KEY = "ocawhiteboard.timer.v1";
+const PREFS_STORAGE_KEY = "ocawhiteboard.timer.prefs.v1";
 
 type Props = {
   onClose: () => void;
@@ -28,6 +33,19 @@ function loadInitialDuration(fallback: number): number {
     return parseTimerDuration(localStorage.getItem(STORAGE_KEY)) ?? clampDuration(fallback);
   } catch {
     return clampDuration(fallback);
+  }
+}
+
+function loadPreferences(): TimerPreferences {
+  try {
+    if (typeof localStorage === "undefined") return { ...DEFAULT_TIMER_PREFERENCES };
+    return (
+      parseTimerPreferences(localStorage.getItem(PREFS_STORAGE_KEY)) ?? {
+        ...DEFAULT_TIMER_PREFERENCES,
+      }
+    );
+  } catch {
+    return { ...DEFAULT_TIMER_PREFERENCES };
   }
 }
 
@@ -69,11 +87,17 @@ export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
   const [state, dispatch] = useReducer(timerReducer, initialDuration, (fallback) =>
     createTimerState(loadInitialDuration(fallback)),
   );
-  const [expanded, setExpanded] = useState(false);
+  const [preferences, setPreferences] = useState<TimerPreferences>(loadPreferences);
   const [flash, setFlash] = useState(false);
   const [minutesInput, setMinutesInput] = useState(() => String(Math.floor(state.duration / 60)));
   const [secondsInput, setSecondsInput] = useState(() => String(state.duration % 60));
   const { widgetRef, dragging, style, dragHandleProps } = useWidgetDrag<HTMLDivElement>("timer");
+  const expanded = preferences.expanded;
+  const setExpanded = (next: boolean) => {
+    setPreferences((current) =>
+      current.expanded === next ? current : { ...current, expanded: next },
+    );
+  };
 
   const syncInputs = (total: number) => {
     setMinutesInput(String(Math.floor(total / 60)));
@@ -97,6 +121,17 @@ export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
     }
   }, [state.duration]);
 
+  // Remember the expanded layout and the hide-when-finished preference.
+  useEffect(() => {
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(PREFS_STORAGE_KEY, serializeTimerPreferences(preferences));
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  }, [preferences]);
+
   // Tick while running. End-time math keeps the count accurate across slow ticks.
   useEffect(() => {
     if (!state.running) return;
@@ -114,6 +149,13 @@ export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
     const timer = window.setTimeout(() => setFlash(false), 3000);
     return () => window.clearTimeout(timer);
   }, [state.finished]);
+
+  // Optionally close the widget after a short "Time's up!" moment.
+  useEffect(() => {
+    if (!state.finished || !preferences.hideWhenFinished) return;
+    const timer = window.setTimeout(() => onClose(), 1200);
+    return () => window.clearTimeout(timer);
+  }, [state.finished, preferences.hideWhenFinished, onClose]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -188,7 +230,13 @@ export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
       role="region"
       aria-label="Timer"
     >
-      <div className="timer-header" {...dragHandleProps} title="Drag to move">
+      <div
+        className="timer-header"
+        {...dragHandleProps}
+        role="group"
+        aria-label="Timer header: drag or arrow keys to move"
+        title="Drag to move (arrow keys nudge when focused)"
+      >
         <div className="timer-title-row">
           <span className="timer-icon" aria-hidden="true">
             ⏱
@@ -342,6 +390,20 @@ export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
               </label>
             </div>
           </div>
+
+          <label className="timer-pref-toggle">
+            <input
+              type="checkbox"
+              checked={preferences.hideWhenFinished}
+              onChange={(e) =>
+                setPreferences((current) => ({
+                  ...current,
+                  hideWhenFinished: e.target.checked,
+                }))
+              }
+            />
+            <span>Hide timer when time is up</span>
+          </label>
 
           <div className="timer-shortcuts">
             <span>

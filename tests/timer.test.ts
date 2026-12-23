@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_TIMER_PREFERENCES,
   TIMER_MAX_SECONDS,
   TIMER_PRESETS,
   clampDuration,
   createTimerState,
   formatTime,
+  normalizeTimerPreferences,
   parseTimerDuration,
+  parseTimerPreferences,
   serializeTimerDuration,
+  serializeTimerPreferences,
   timerPhase,
   timerProgress,
   timerReducer,
@@ -63,6 +67,25 @@ describe("timer helpers", () => {
     expect(parseTimerDuration("not json")).toBeNull();
     expect(parseTimerDuration(JSON.stringify({ duration: "10" }))).toBeNull();
     expect(parseTimerDuration(JSON.stringify({ duration: 5 }))).toBe(5);
+  });
+
+  it("round-trips timer preferences and defaults invalid fields", () => {
+    const prefs = { expanded: true, hideWhenFinished: true };
+    expect(parseTimerPreferences(serializeTimerPreferences(prefs))).toEqual(prefs);
+    expect(serializeTimerPreferences({ expanded: false, hideWhenFinished: true })).toBe(
+      JSON.stringify({ version: 1, expanded: false, hideWhenFinished: true }),
+    );
+    expect(parseTimerPreferences(null)).toBeNull();
+    expect(parseTimerPreferences("not json")).toBeNull();
+    expect(parseTimerPreferences("[]")).toBeNull();
+    expect(normalizeTimerPreferences(null)).toEqual(DEFAULT_TIMER_PREFERENCES);
+    expect(normalizeTimerPreferences({ expanded: true, hideWhenFinished: "yes" })).toEqual({
+      expanded: true,
+      hideWhenFinished: false,
+    });
+    expect(parseTimerPreferences(JSON.stringify({ expanded: 1 }))).toEqual(
+      DEFAULT_TIMER_PREFERENCES,
+    );
   });
 });
 

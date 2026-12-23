@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  WIDGET_KEYBOARD_LARGE_STEP,
+  WIDGET_KEYBOARD_STEP,
   WIDGET_TOP_INSET,
   WIDGET_VIEWPORT_MARGIN,
   clampWidgetPosition,
   dragWidgetPosition,
+  keyboardNudgeDelta,
+  nudgeWidgetPosition,
   parseWidgetPosition,
   serializeWidgetPosition,
   widgetPositionKey,
@@ -47,6 +51,34 @@ describe("widget position helpers", () => {
     ).toEqual({ x: WIDGET_VIEWPORT_MARGIN, y: WIDGET_TOP_INSET });
     expect(
       dragWidgetPosition({ left: 100, top: 100 }, { dx: 2000, dy: 2000 }, size, viewport),
+    ).toEqual({
+      x: viewport.width - size.width - WIDGET_VIEWPORT_MARGIN,
+      y: viewport.height - size.height - WIDGET_VIEWPORT_MARGIN,
+    });
+  });
+
+  it("maps arrow keys to keyboard nudges with a larger Shift step", () => {
+    expect(keyboardNudgeDelta("ArrowLeft")).toEqual({ dx: -WIDGET_KEYBOARD_STEP, dy: 0 });
+    expect(keyboardNudgeDelta("ArrowRight")).toEqual({ dx: WIDGET_KEYBOARD_STEP, dy: 0 });
+    expect(keyboardNudgeDelta("ArrowUp")).toEqual({ dx: 0, dy: -WIDGET_KEYBOARD_STEP });
+    expect(keyboardNudgeDelta("ArrowDown")).toEqual({ dx: 0, dy: WIDGET_KEYBOARD_STEP });
+    expect(keyboardNudgeDelta("ArrowRight", true)).toEqual({
+      dx: WIDGET_KEYBOARD_LARGE_STEP,
+      dy: 0,
+    });
+    expect(keyboardNudgeDelta("Enter")).toBeNull();
+    expect(keyboardNudgeDelta("Tab", true)).toBeNull();
+  });
+
+  it("nudges positions and clamps them at the viewport edges", () => {
+    expect(
+      nudgeWidgetPosition({ x: 100, y: 100 }, { dx: 10, dy: -50 }, size, viewport),
+    ).toEqual({ x: 110, y: 50 });
+    expect(
+      nudgeWidgetPosition({ x: 100, y: 100 }, { dx: -5000, dy: -5000 }, size, viewport),
+    ).toEqual({ x: WIDGET_VIEWPORT_MARGIN, y: WIDGET_TOP_INSET });
+    expect(
+      nudgeWidgetPosition({ x: 100, y: 100 }, { dx: 5000, dy: 5000 }, size, viewport),
     ).toEqual({
       x: viewport.width - size.width - WIDGET_VIEWPORT_MARGIN,
       y: viewport.height - size.height - WIDGET_VIEWPORT_MARGIN,

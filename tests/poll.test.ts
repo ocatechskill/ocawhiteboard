@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_POLL_OPTIONS,
   createPoll,
+  formatPollCsv,
+  formatPollMarkdown,
   formatPollResults,
   nextOptionId,
   normalizePollState,
@@ -109,6 +111,59 @@ describe("poll helpers", () => {
     ]);
   });
 
+  it("formats a Markdown report with totals, winner and escaped table cells", () => {
+    let poll = createPoll("Lunch?", ["Pizza", "Tacos", "Sushi"], 1000);
+    poll = pollReducer(poll, { type: "vote", id: poll.options[0].id, delta: 1 });
+    poll = pollReducer(poll, { type: "vote", id: poll.options[0].id, delta: 1 });
+    poll = pollReducer(poll, { type: "vote", id: poll.options[1].id, delta: 1 });
+    expect(formatPollMarkdown(poll)).toBe(
+      [
+        "## Poll: Lunch?",
+        "",
+        "| Option | Votes | Share |",
+        "| --- | ---: | ---: |",
+        "| Pizza | 2 | 67% |",
+        "| Tacos | 1 | 33% |",
+        "| Sushi | 0 | 0% |",
+        "",
+        "**Total:** 3 votes",
+        "**Winner:** Pizza",
+      ].join("\n"),
+    );
+
+    let tie = createPoll("Pick\n one", ["A|B", "C"], 1000);
+    tie = pollReducer(tie, { type: "vote", id: tie.options[0].id, delta: 1 });
+    tie = pollReducer(tie, { type: "vote", id: tie.options[1].id, delta: 1 });
+    expect(formatPollMarkdown(tie)).toContain("## Poll: Pick one");
+    expect(formatPollMarkdown(tie)).toContain("| A\\|B | 1 | 50% |");
+    expect(formatPollMarkdown(tie).split("\n").slice(-2)).toEqual([
+      "**Total:** 2 votes",
+      "**Tie:** A|B, C",
+    ]);
+
+    expect(formatPollMarkdown(createPoll("", ["", "B"], 1000))).toContain("## Poll results");
+  });
+
+  it("formats a CSV export with quoted fields and numeric percentages", () => {
+    let poll = createPoll('Lunch, "hot"?', ["Pizza, large", 'He said "hi"', "Simple"], 1000);
+    poll = pollReducer(poll, { type: "vote", id: poll.options[0].id, delta: 1 });
+    poll = pollReducer(poll, { type: "vote", id: poll.options[0].id, delta: 1 });
+    poll = pollReducer(poll, { type: "vote", id: poll.options[1].id, delta: 1 });
+    expect(formatPollCsv(poll)).toBe(
+      [
+        "Question,Option,Votes,Percent",
+        '"Lunch, ""hot""?","Pizza, large",2,67',
+        '"Lunch, ""hot""?","He said ""hi""",1,33',
+        '"Lunch, ""hot""?",Simple,0,0',
+      ].join("\n"),
+    );
+
+    let multiline = createPoll("Line break", ["Two\nlines", "Plain"], 1000);
+    multiline = pollReducer(multiline, { type: "vote", id: multiline.options[0].id, delta: 1 });
+    expect(formatPollCsv(multiline).split("\n")[1]).toBe('Line break,"Two');
+    expect(formatPollCsv(multiline)).toContain('lines",1,100');
+  });
+
   it("serializes and restores a poll", () => {
     let poll = createPoll("Question", ["A", "B"], 1000);
     poll = pollReducer(poll, { type: "vote", id: poll.options[0].id, delta: 1 });
@@ -207,5 +262,17 @@ describe("poll reducer", () => {
     expect(reset.options.map((o) => o.text)).toEqual(["A", "B"]);
     expect(reset.options.map((o) => o.votes)).toEqual([0, 0]);
     expect(pollReducer(reset, { type: "resetVotes" })).toBe(reset);
+  });
+
+  it("starts a fresh Yes/No poll with no votes and visible results", () => {
+    let poll = createPoll("Old question", ["A", "B", "C"], 100);
+    poll = pollReducer(poll, { type: "vote", id: poll.options[1].id, delta: 1 });
+    poll = pollReducer(poll, { type: "toggleResults" });
+    const fresh = pollReducer(poll, { type: "newPoll", now: 2000 });
+    expect(fresh).toEqual(createPoll("", undefined, 2000));
+    expect(fresh.question).toBe("");
+    expect(fresh.options.map((o) => o.text)).toEqual(["Yes", "No"]);
+    expect(fresh.options.map((o) => o.votes)).toEqual([0, 0]);
+    expect(fresh.showResults).toBe(true);
   });
 });

@@ -4,6 +4,8 @@ import {
   MAX_POLL_OPTIONS,
   MIN_POLL_OPTIONS,
   createPoll,
+  formatPollCsv,
+  formatPollMarkdown,
   formatPollResults,
   nextOptionId,
   parseStoredPoll,
@@ -14,6 +16,7 @@ import {
   pollTotalVotes,
   serializePoll,
 } from "../desktop/poll";
+import { copyText } from "./clipboard";
 import { useWidgetDrag } from "./useWidgetDrag";
 
 const STORAGE_KEY = "ocawhiteboard.voting.v1";
@@ -56,9 +59,15 @@ export function VotingWidget({
   const [isEditing, setIsEditing] = useState(false);
   const [focusTarget, setFocusTarget] = useState<"question" | string | null>(null);
   const [inserted, setInserted] = useState(false);
+  const [confirmingNew, setConfirmingNew] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<{
+    format: "markdown" | "csv";
+    ok: boolean;
+  } | null>(null);
   const questionInputRef = useRef<HTMLInputElement>(null);
   const optionInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const insertedTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const { widgetRef, dragging, style, dragHandleProps } = useWidgetDrag<HTMLDivElement>("voting");
 
   // Persist the poll so closing/reopening the widget (or the app) keeps votes.
@@ -66,14 +75,16 @@ export function VotingWidget({
     saveStoredPoll(state);
   }, [state]);
 
-  // Any change to the poll invalidates the "Inserted" confirmation.
+  // Any change to the poll invalidates the "Inserted" / "Copied" confirmations.
   useEffect(() => {
     setInserted(false);
+    setCopyStatus(null);
   }, [state]);
 
   useEffect(() => {
     return () => {
       if (insertedTimerRef.current !== null) window.clearTimeout(insertedTimerRef.current);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
 
@@ -95,7 +106,9 @@ export function VotingWidget({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
-      if (isEditing) {
+      if (confirmingNew) {
+        setConfirmingNew(false);
+      } else if (isEditing) {
         setIsEditing(false);
         setFocusTarget(null);
       } else {
@@ -104,9 +117,10 @@ export function VotingWidget({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isEditing, onClose]);
+  }, [confirmingNew, isEditing, onClose]);
 
   const startEditing = (target: "question" | string = "question") => {
+    setConfirmingNew(false);
     setIsEditing(true);
     setFocusTarget(target);
   };
@@ -172,6 +186,35 @@ export function VotingWidget({
     }
   };
 
+  const startNewPoll = () => {
+    dispatch({ type: "newPoll", now: Date.now() });
+    startEditing("question");
+  };
+
+  const copyResults = async (format: "markdown" | "csv") => {
+    const text = format === "markdown" ? formatPollMarkdown(state) : formatPollCsv(state);
+    const ok = await copyText(text);
+    setCopyStatus({ format, ok });
+    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopyStatus(null);
+      copiedTimerRef.current = null;
+    }, 2200);
+  };
+
+  const copyLabel = (format: "markdown" | "csv") => {
+    if (!copyStatus || copyStatus.format !== format) {
+      return format === "markdown" ? "Copy Markdown" : "Copy CSV";
+    }
+    if (!copyStatus.ok) return "Copy failed";
+    return format === "markdown" ? "✓ Markdown copied" : "✓ CSV copied";
+  };
+
+  const copyClass = (format: "markdown" | "csv") => {
+    if (!copyStatus || copyStatus.format !== format) return "";
+    return copyStatus.ok ? "copied" : "failed";
+  };
+
   const totalVotes = pollTotalVotes(state.options);
   const leaders = state.showResults ? pollLeaders(state.options) : [];
 
@@ -183,7 +226,13 @@ export function VotingWidget({
       role="region"
       aria-label="Voting / polling"
     >
-      <div className="voting-header" {...dragHandleProps} title="Drag to move">
+      <div
+        className="voting-header"
+        {...dragHandleProps}
+        role="group"
+        aria-label="Voting header: drag or arrow keys to move"
+        title="Drag to move (arrow keys nudge when focused)"
+      >
         <div className="voting-question-area">
           {isEditing ? (
             <input
@@ -355,16 +404,41 @@ export function VotingWidget({
         })}
       </div>
 
-      {(isEditing || state.options.length < MAX_POLL_OPTIONS) && (
+      {confirmingNew ? (
+        <div className="voting-new-confirm" role="group" aria-label="Start a new poll">
+          <span>Start a new poll? This clears the question, options and votes.</span>
+          <div className="voting-new-confirm-actions">
+            <button
+              type="button"
+              className="voting-new-cancel"
+              onClick={() => setConfirmingNew(false)}
+            >
+              Cancel
+            </button>
+            <button type="button" className="voting-new-go" onClick={startNewPoll}>
+              Start new
+            </button>
+          </div>
+        </div>
+      ) : (
         <div className="voting-edit-actions">
           {state.options.length < MAX_POLL_OPTIONS && (
             <button type="button" className="voting-add-option" onClick={addOption}>
               + Add Option
             </button>
           )}
-          {isEditing && (
+          {isEditing ? (
             <button type="button" className="voting-done-btn" onClick={doneEditing}>
               ✓ Done
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="voting-new-btn"
+              onClick={() => setConfirmingNew(true)}
+              title="Start a new poll (clears current question, options and votes)"
+            >
+              New poll
             </button>
           )}
         </div>
@@ -388,6 +462,34 @@ export function VotingWidget({
           >
             {inserted ? "✓ Inserted to board" : "Insert results to board"}
           </button>
+          <div className="voting-export-row">
+            <button
+              type="button"
+              className={`voting-export-btn ${copyClass("markdown")}`}
+              onClick={() => void copyResults("markdown")}
+              disabled={totalVotes === 0}
+              title={
+                totalVotes === 0
+                  ? "Cast at least one vote first"
+                  : "Copy results as Markdown for notes or documents"
+              }
+            >
+              {copyLabel("markdown")}
+            </button>
+            <button
+              type="button"
+              className={`voting-export-btn ${copyClass("csv")}`}
+              onClick={() => void copyResults("csv")}
+              disabled={totalVotes === 0}
+              title={
+                totalVotes === 0
+                  ? "Cast at least one vote first"
+                  : "Copy results as CSV for a spreadsheet"
+              }
+            >
+              {copyLabel("csv")}
+            </button>
+          </div>
         </div>
       )}
 
