@@ -41,12 +41,25 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const langSelectRef = useRef<HTMLDivElement>(null);
   const [cursorPosition, setCursorPosition] = useState({ line: 1, col: 1 });
 
   // Focus the editor as soon as the widget opens.
   useEffect(() => {
     editorRef.current?.focus();
   }, []);
+
+  // Close the language menu when clicking anywhere outside it.
+  useEffect(() => {
+    if (!showLanguageMenu) return;
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (!langSelectRef.current?.contains(e.target as Node)) {
+        setShowLanguageMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    return () => document.removeEventListener("mousedown", onDocMouseDown);
+  }, [showLanguageMenu]);
 
   const copyToClipboard = async () => {
     try {
@@ -174,7 +187,7 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
           <span>Code Block</span>
         </div>
         <div className="code-block-header-actions">
-          <div className="code-block-language-select">
+          <div className="code-block-language-select" ref={langSelectRef}>
             <button
               className="code-block-lang-btn"
               onClick={() => setShowLanguageMenu(!showLanguageMenu)}
