@@ -51,6 +51,9 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 | `src/desktop/menu.ts` | Native File/View/Help menu and the actions it sends |
 | `src/desktop/session.ts` | Data folder, autosave snapshots, recent-file list |
 | `src/desktop/window.ts` | Save and restore window size and position |
+| `src/desktop/timer.ts` | Pure countdown state, presets, formatting and persistence helpers |
+| `src/desktop/poll.ts` | Pure voting/editing state, persistence and board summary formatting |
+| `src/desktop/widgetPosition.ts` | Clamp and persistence helpers for draggable floating widgets |
 | `src/desktop/update.ts` | Check GitHub, download and verify the installer, launch it |
 | `src/desktop/settings.ts` | Theme and autosave settings stored in local storage |
 | `src/desktop/singleInstance.ts` | Single-instance lock and file handoff between windows |
@@ -83,6 +86,27 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 - **Window:** the native title bar is off (`borderless`). The app draws its own bar with the name, file name, and Minimize/Maximize/Close buttons. Drag the bar to move the window; double-click it to maximize. Drag any edge or corner to resize it. The app remembers the last size and position.
 - **Updates:** at start-up the app asks GitHub for the latest release. If a newer version exists, it can download the Windows installer, verify its SHA-256 checksum, and launch it; opening the release page is also offered. Help > Check for updates runs the same check by hand. Results are cached for an hour and revalidated with ETags, so repeated checks stay under GitHub's rate limit. The app stays quiet if the check fails.
 - **Menu:** the native menu has File, Tabs, View (theme) and Help (command palette, settings, shortcuts, updates, feedback, About). Shortcuts are handled in JavaScript because Neutralino does not register Windows/Linux accelerators.
+- **Draggable widgets:** Timer and Voting open in the bottom-right corner. Drag their header to move them anywhere on screen; the position is remembered, clamped to the window, and keeps the header reachable on resize. Opening one closes the other.
+
+## Classroom tools
+
+The classroom widgets open from the View menu, the command palette, or their function keys. `Help > Timer & voting help` shows a quick reminder, and `Help > Keyboard shortcuts` lists F5–F10.
+
+### Timer (`F7`)
+
+- Pick a preset from 1 to 60 minutes, or enter custom minutes and seconds. Presets and custom time live behind the expand toggle in the timer header.
+- Start or pause with the round button or `Space`, reset with `↻` or `R`, and close with `Esc`. Shortcuts are ignored while you are typing.
+- `+1 min` extends a running, paused, or finished timer; at zero it starts a fresh one-minute countdown.
+- When time runs out, the timer flashes and plays a short chime. The display turns amber in the last minute and red in the last 10 seconds; after finishing, the round button restarts the timer.
+- The last duration is remembered locally across closes and restarts.
+
+### Voting / polling (`F8`)
+
+- Click the question or the pencil button to edit the question and options. `+ Add Option` adds a choice (2–10 options), `Enter` or `✓ Done` saves the edits, and `Esc` leaves editing without closing the widget.
+- `Vote` adds one vote to an option and `−` removes one, so multiple students can tally onto the same poll. Each option shows its share of the total votes, and the current leader (or tie) is highlighted.
+- The eye button hides or shows results; `↻` resets all votes.
+- **Insert results to board** adds the question, vote counts, percentages, total, and winner/tie to the whiteboard as editable text below existing content, then scrolls to it.
+- The question, options, votes, results visibility, and widget position are saved locally between sessions.
 
 Drawings are plain JSON with images embedded, saved as `.owb` files. The scene has the usual open shape, but its `type` is `owb`, so other drawing tools may refuse the file. Library files use `.owblib` and the `type` `owblib`.
 

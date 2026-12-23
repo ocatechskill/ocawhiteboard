@@ -14,7 +14,7 @@ type FrameElement = {
   [key: string]: unknown;
 };
 import { exitApp, setCloseHandler } from "./desktop/close";
-import { aboutText, shortcutsText } from "./desktop/dialogs";
+import { aboutText, classroomHelpText, shortcutsText } from "./desktop/dialogs";
 import { getAppVersion, isDesktop, nl, openExternal, setWindowTitle } from "./desktop/env";
 import { createPdf, createPng, createPptx, createSvg, createPdfFromFrames, createPptxFromFrames, createDocxFromFrames, generateFrameThumbnail } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
@@ -1441,6 +1441,9 @@ Download and install it now, or open the release page?`,
         case "shortcuts":
           void showInfo("Keyboard shortcuts", shortcutsText(shortcuts));
           break;
+        case "classroom-help":
+          void showInfo("Timer & voting help", classroomHelpText(shortcuts));
+          break;
         case "about":
           void getAppVersion().then((version) =>
             showInfo(`About ${APP_NAME}`, aboutText(version)),
@@ -1528,6 +1531,7 @@ Download and install it now, or open the release page?`,
       closeOtherTabs,
       reopenClosedTab,
       startRename,
+      shortcuts,
     ],
   );
 
@@ -1575,6 +1579,7 @@ Download and install it now, or open the release page?`,
     { id: "theme-light", label: "Theme: Light", keywords: "appearance color mode bright" },
     { id: "theme-dark", label: "Theme: Dark", keywords: "appearance color mode night" },
     { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys help hotkeys" },
+    { id: "classroom-help", label: "Timer & voting help", keywords: "timer voting poll help guide classroom drag insert results" },
     { id: "about", label: "About ocawhiteboard", keywords: "version info app" },
     { id: "feedback", label: "Feedback", keywords: "open github issue" },
     { id: "recent-clear", label: "Clear recent files", keywords: "history remove list" },
@@ -2097,6 +2102,7 @@ Download and install it now, or open the release page?`,
       ) : null}
       {votingOpen ? (
         <VotingWidget
+          api={api}
           onClose={handleVotingClose}
         />
       ) : null}

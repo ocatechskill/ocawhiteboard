@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_POLL_OPTIONS,
   createPoll,
+  formatPollResults,
   nextOptionId,
   normalizePollState,
   parseStoredPoll,
   pollLeaders,
+  pollOptionLabel,
   pollPercent,
   pollReducer,
   pollTotalVotes,
@@ -53,6 +55,58 @@ describe("poll helpers", () => {
       ]),
     ).toEqual(["a", "b"]);
     expect(pollLeaders(options.map((o) => ({ ...o, votes: 0 })))).toEqual([]);
+  });
+
+  it("formats labels with numbering fallback", () => {
+    expect(pollOptionLabel({ id: "a", text: "  Yes  ", votes: 0 }, 0)).toBe("Yes");
+    expect(pollOptionLabel({ id: "b", text: "", votes: 0 }, 1)).toBe("Option 2");
+    expect(pollOptionLabel({ id: "c", text: "   ", votes: 0 }, 2)).toBe("Option 3");
+  });
+
+  it("formats a poll summary for the board with totals, percentages and winner", () => {
+    let poll = createPoll("Lunch?", ["Pizza", "Tacos", "Sushi"], 1000);
+    poll = pollReducer(poll, { type: "vote", id: poll.options[0].id, delta: 1 });
+    poll = pollReducer(poll, { type: "vote", id: poll.options[0].id, delta: 1 });
+    poll = pollReducer(poll, { type: "vote", id: poll.options[1].id, delta: 1 });
+    expect(formatPollResults(poll)).toBe(
+      [
+        "Poll: Lunch?",
+        "• Pizza — 2 votes (67%)",
+        "• Tacos — 1 vote (33%)",
+        "• Sushi — 0 votes (0%)",
+        "Total: 3 votes",
+        "Winner: Pizza",
+      ].join("\n"),
+    );
+  });
+
+  it("reports ties, empty questions, blank labels and zero-vote polls", () => {
+    const empty = createPoll("", ["", "B"], 1000);
+    expect(formatPollResults(empty)).toBe(
+      [
+        "Poll results",
+        "• Option 1 — 0 votes (0%)",
+        "• B — 0 votes (0%)",
+        "Total: 0 votes",
+      ].join("\n"),
+    );
+
+    let tie = createPoll("Pick one", ["A", "B"], 1000);
+    tie = pollReducer(tie, { type: "vote", id: tie.options[0].id, delta: 1 });
+    tie = pollReducer(tie, { type: "vote", id: tie.options[1].id, delta: 1 });
+    expect(formatPollResults(tie).split("\n").slice(-2)).toEqual([
+      "Total: 2 votes",
+      "Tie: A, B",
+    ]);
+
+    let single = createPoll("", ["Only"], 1000);
+    single = pollReducer(single, { type: "vote", id: single.options[0].id, delta: 1 });
+    // createPoll falls back to Yes/No for a single option, so use a valid poll.
+    expect(single.options).toHaveLength(2);
+    expect(formatPollResults(single).split("\n").slice(-2)).toEqual([
+      "Total: 1 vote",
+      "Winner: Yes",
+    ]);
   });
 
   it("serializes and restores a poll", () => {

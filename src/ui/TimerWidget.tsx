@@ -12,6 +12,7 @@ import {
   timerProgress,
   timerReducer,
 } from "../desktop/timer";
+import { useWidgetDrag } from "./useWidgetDrag";
 
 const STORAGE_KEY = "ocawhiteboard.timer.v1";
 
@@ -72,6 +73,7 @@ export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
   const [flash, setFlash] = useState(false);
   const [minutesInput, setMinutesInput] = useState(() => String(Math.floor(state.duration / 60)));
   const [secondsInput, setSecondsInput] = useState(() => String(state.duration % 60));
+  const { widgetRef, dragging, style, dragHandleProps } = useWidgetDrag<HTMLDivElement>("timer");
 
   const syncInputs = (total: number) => {
     setMinutesInput(String(Math.floor(total / 60)));
@@ -180,11 +182,13 @@ export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
 
   return (
     <div
-      className={`timer-widget ${expanded ? "expanded" : ""} ${flash ? "flash" : ""} ${state.finished ? "finished" : ""}`}
+      ref={widgetRef}
+      style={style}
+      className={`timer-widget ${expanded ? "expanded" : ""} ${flash ? "flash" : ""} ${state.finished ? "finished" : ""} ${dragging ? "dragging" : ""}`}
       role="region"
       aria-label="Timer"
     >
-      <div className="timer-header">
+      <div className="timer-header" {...dragHandleProps} title="Drag to move">
         <div className="timer-title-row">
           <span className="timer-icon" aria-hidden="true">
             ⏱

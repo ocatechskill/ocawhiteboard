@@ -1,20 +1,25 @@
 import { useEffect, useReducer, useRef, useState } from "react";
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import {
   MAX_POLL_OPTIONS,
   MIN_POLL_OPTIONS,
   createPoll,
+  formatPollResults,
   nextOptionId,
   parseStoredPoll,
   pollLeaders,
+  pollOptionLabel,
   pollPercent,
   pollReducer,
   pollTotalVotes,
   serializePoll,
 } from "../desktop/poll";
+import { useWidgetDrag } from "./useWidgetDrag";
 
 const STORAGE_KEY = "ocawhiteboard.voting.v1";
 
 type Props = {
+  api?: () => ExcalidrawImperativeAPI;
   onClose: () => void;
   initialQuestion?: string;
   initialOptions?: string[];
@@ -40,6 +45,7 @@ function saveStoredPoll(state: ReturnType<typeof createPoll>): void {
 }
 
 export function VotingWidget({
+  api,
   onClose,
   initialQuestion = "",
   initialOptions = ["Yes", "No"],
@@ -49,13 +55,27 @@ export function VotingWidget({
   });
   const [isEditing, setIsEditing] = useState(false);
   const [focusTarget, setFocusTarget] = useState<"question" | string | null>(null);
+  const [inserted, setInserted] = useState(false);
   const questionInputRef = useRef<HTMLInputElement>(null);
   const optionInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const insertedTimerRef = useRef<number | null>(null);
+  const { widgetRef, dragging, style, dragHandleProps } = useWidgetDrag<HTMLDivElement>("voting");
 
   // Persist the poll so closing/reopening the widget (or the app) keeps votes.
   useEffect(() => {
     saveStoredPoll(state);
   }, [state]);
+
+  // Any change to the poll invalidates the "Inserted" confirmation.
+  useEffect(() => {
+    setInserted(false);
+  }, [state]);
+
+  useEffect(() => {
+    return () => {
+      if (insertedTimerRef.current !== null) window.clearTimeout(insertedTimerRef.current);
+    };
+  }, []);
 
   // Focus the edit target after it renders.
   useEffect(() => {
@@ -110,12 +130,60 @@ export function VotingWidget({
     }
   };
 
+  const insertToBoard = async () => {
+    const instance = api?.();
+    if (!instance || totalVotes === 0) return;
+
+    // Place the results below existing content so they never cover the board.
+    const elements = instance.getSceneElements();
+    const live = elements.filter((el) => !el.isDeleted);
+    const x = live.length > 0 ? Math.min(...live.map((el) => el.x)) : 100;
+    const y = live.length > 0 ? Math.max(...live.map((el) => el.y + (el.height ?? 0))) + 80 : 100;
+    const text = formatPollResults(state);
+
+    try {
+      const { convertToExcalidrawElements } = await import("@excalidraw/excalidraw");
+      const added = convertToExcalidrawElements([
+        {
+          type: "text",
+          x,
+          y,
+          text,
+          fontSize: 20,
+          fontFamily: 2,
+          strokeColor: "#1e1e1e",
+          textAlign: "left",
+          verticalAlign: "top",
+          lineHeight: 1.35,
+          roughness: 0,
+        },
+      ] as never[]);
+      if (added.length === 0) return;
+      instance.updateScene({ elements: [...elements, ...added] });
+      instance.scrollToContent(added, { animate: true });
+      setInserted(true);
+      if (insertedTimerRef.current !== null) window.clearTimeout(insertedTimerRef.current);
+      insertedTimerRef.current = window.setTimeout(() => {
+        setInserted(false);
+        insertedTimerRef.current = null;
+      }, 2200);
+    } catch {
+      /* Keep the widget usable if the canvas is unavailable. */
+    }
+  };
+
   const totalVotes = pollTotalVotes(state.options);
   const leaders = state.showResults ? pollLeaders(state.options) : [];
 
   return (
-    <div className="voting-widget" role="region" aria-label="Voting / polling">
-      <div className="voting-header">
+    <div
+      ref={widgetRef}
+      className={`voting-widget ${dragging ? "dragging" : ""}`}
+      style={style}
+      role="region"
+      aria-label="Voting / polling"
+    >
+      <div className="voting-header" {...dragHandleProps} title="Drag to move">
         <div className="voting-question-area">
           {isEditing ? (
             <input
@@ -187,7 +255,7 @@ export function VotingWidget({
 
       <div className="voting-options">
         {state.options.map((option, index) => {
-          const label = option.text || `Option ${index + 1}`;
+          const label = pollOptionLabel(option, index);
           const percent = pollPercent(option.votes, totalVotes);
           const leading = !isEditing && leaders.includes(option.id);
           return (
@@ -299,6 +367,27 @@ export function VotingWidget({
               ✓ Done
             </button>
           )}
+        </div>
+      )}
+
+      {!isEditing && (
+        <div className="voting-insert-row">
+          <button
+            type="button"
+            className={`voting-insert-btn ${inserted ? "inserted" : ""}`}
+            onClick={() => void insertToBoard()}
+            disabled={!api || totalVotes === 0}
+            title={
+              !api
+                ? "The board is not ready yet"
+                : totalVotes === 0
+                  ? "Cast at least one vote first"
+                  : "Add the poll results to the whiteboard"
+            }
+            aria-label="Insert poll results onto the whiteboard"
+          >
+            {inserted ? "✓ Inserted to board" : "Insert results to board"}
+          </button>
         </div>
       )}
 

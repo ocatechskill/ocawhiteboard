@@ -175,3 +175,38 @@ export function pollLeaders(options: PollOption[]): string[] {
   if (max <= 0) return [];
   return options.filter((option) => cleanVotes(option.votes) === max).map((option) => option.id);
 }
+
+/** Display label for an option, falling back to its number when blank. */
+export function pollOptionLabel(option: PollOption, index: number): string {
+  const text = cleanText(option.text).trim();
+  return text || `Option ${index + 1}`;
+}
+
+/** Multi-line poll summary suitable for inserting as a text element on the board. */
+export function formatPollResults(state: PollState): string {
+  const question = state.question.trim();
+  const total = pollTotalVotes(state.options);
+  const lines = [question ? `Poll: ${question}` : "Poll results"];
+
+  state.options.forEach((option, index) => {
+    const votes = cleanVotes(option.votes);
+    const percent = Math.round(pollPercent(votes, total));
+    lines.push(
+      `• ${pollOptionLabel(option, index)} — ${votes} ${votes === 1 ? "vote" : "votes"} (${percent}%)`,
+    );
+  });
+
+  lines.push(`Total: ${total} ${total === 1 ? "vote" : "votes"}`);
+
+  const leaders = pollLeaders(state.options);
+  if (leaders.length > 0) {
+    const names = leaders.map((id) => {
+      const index = state.options.findIndex((option) => option.id === id);
+      const option = state.options[index];
+      return option ? pollOptionLabel(option, index) : id;
+    });
+    lines.push(leaders.length === 1 ? `Winner: ${names[0]}` : `Tie: ${names.join(", ")}`);
+  }
+
+  return lines.join("\n");
+}
