@@ -19,7 +19,7 @@ export function shortcutsText(shortcuts: Record<string, string> = {}): string {
     `Code Block: ${s("code-block", "F9")}`,
     `Template gallery: ${s("template-gallery", "F10")}`,
     "",
-    "Open the Shortcut editor from the command palette to change these.",
+    "Open the Shortcut Editor from the Tools menu or the command palette to change these.",
     "The editor also supports its own shortcuts.",
   ].join("\n");
 }

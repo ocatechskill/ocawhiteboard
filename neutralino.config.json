@@ -8,7 +8,7 @@
     "mandatoryUpdate": false
   },
   "applicationIcon": "resources/icons/appIcon.png",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "defaultMode": "window",
   "port": 0,
   "documentRoot": "/resources/",

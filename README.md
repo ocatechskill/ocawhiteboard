@@ -48,7 +48,7 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 | `src/desktop/files.ts` | Native open/save dialogs and file I/O (browser fallback included) |
 | `src/desktop/export.ts` | PNG/SVG/PDF generation through the editor API |
 | `src/desktop/env.ts` | Neutralino detection, init, app version, window title, external links |
-| `src/desktop/menu.ts` | Native File/View/Help menu and the actions it sends |
+| `src/desktop/menu.ts` | In-app File/Tabs/View/Tools/Help menu and the actions it sends |
 | `src/desktop/session.ts` | Data folder, autosave snapshots, recent-file list |
 | `src/desktop/window.ts` | Save and restore window size and position |
 | `src/desktop/timer.ts` | Pure countdown state, presets, formatting and persistence helpers |
@@ -82,15 +82,15 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 - **Recent files:** the File menu lists up to 8 recent drawings. A missing file asks to be removed from the list.
 - **Recent drawings view:** the Recent button on the toolbar shows a grid of up to 8 recent drawings with small previews. Click one to open it, or click its × to remove it from the list. A missing file shows "No preview".
 - **Drag and drop:** drop a `.owb` drawing on the window to open it in a tab. The dropped copy has no file path, so the first save asks for a location.
-- **Library:** the File menu has Import library and Export library. Import reads a `.owblib` file and adds its items to the library panel. Export writes the current library to a `.owblib` file.
+- **Library:** `File > Import > Import Library...` and `File > Export > Export Library...` handle `.owblib` files. Import adds the file's items to the library panel; Export writes the current library to a file.
 - **Window:** the native title bar is off (`borderless`). The app draws its own bar with the name, file name, and Minimize/Maximize/Close buttons. Drag the bar to move the window; double-click it to maximize. Drag any edge or corner to resize it. The app remembers the last size and position.
-- **Updates:** at start-up the app asks GitHub for the latest release. If a newer version exists, it can download the Windows installer, verify its SHA-256 checksum, and launch it; opening the release page is also offered. Help > Check for updates runs the same check by hand. Results are cached for an hour and revalidated with ETags, so repeated checks stay under GitHub's rate limit. The app stays quiet if the check fails.
-- **Menu:** the native menu has File, Tabs, View (theme) and Help (command palette, settings, shortcuts, updates, feedback, About). Shortcuts are handled in JavaScript because Neutralino does not register Windows/Linux accelerators.
+- **Updates:** at start-up the app asks GitHub for the latest release. If a newer version exists, it can download the Windows installer, verify its SHA-256 checksum, and launch it; opening the release page is also offered. `Help > Check for Updates` runs the same check by hand. Results are cached for an hour and revalidated with ETags, so repeated checks stay under GitHub's rate limit. The app stays quiet if the check fails.
+- **Menu:** the in-app menu bar has File (new/open/save, import/export, settings, exit), Tabs, View (command palette, theme, presentation mode, frame thumbnails), Tools (Timer, Voting / Polling, Code Block, Template Gallery, diagram tools, Shortcut Editor) and Help (keyboard shortcuts, timer and voting help, updates, feedback, About). Shortcuts are handled in JavaScript because Neutralino does not register Windows/Linux accelerators.
 - **Draggable widgets:** Timer and Voting open in the bottom-right corner. Drag their header to move them anywhere on screen, or focus the header with `Tab` and nudge it with the arrow keys (`Shift` for larger steps). The position is remembered, clamped to the window, and keeps the header reachable on resize. Opening one closes the other.
 
 ## Classroom tools
 
-The classroom widgets open from the View menu, the command palette, or their function keys. `Help > Timer & voting help` shows a quick reminder, and `Help > Keyboard shortcuts` lists F5–F10.
+The classroom widgets open from the Tools menu, the command palette, or their function keys. `Help > Timer & Voting Help` shows a quick reminder, and `Help > Keyboard Shortcuts` lists F5–F10.
 
 ### Timer (`F7`)
 
@@ -143,7 +143,7 @@ MIT. See `LICENSE`, which also holds the notice for the bundled editor and other
 - In-app updates download the Windows installer, verify its SHA-256 checksum, and launch it. Linux users are sent to the release page.
 - The app is built and tested on Windows. Linux packages come from CI but are not checked by hand.
 - There is no macOS package yet.
-- The command palette, settings, tabs, recent drawings and library import/export are covered by the native menu and the toolbar.
+- The command palette, settings, tabs, recent drawings and library import/export are covered by the in-app menu and the toolbar.
 - Collaboration, share links and AI features need a server and are not included.
 
 See `PLAN.md` for the full plan.

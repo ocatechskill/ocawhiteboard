@@ -72,6 +72,15 @@ export function MenuBar({ menu, onSelect }: Props) {
     onSelect(item.id);
   };
 
+  const openSubmenu = (key: string, entry: HTMLElement | null) => {
+    setSubmenu(key);
+    window.requestAnimationFrame(() => {
+      entry
+        ?.querySelector<HTMLButtonElement>(".menu-popup.submenu .menu-item:not(:disabled)")
+        ?.focus();
+    });
+  };
+
   const onItemKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, item: MenuItem) => {
     const current = event.currentTarget;
     const list = current.parentElement?.parentElement;
@@ -95,21 +104,21 @@ export function MenuBar({ menu, onSelect }: Props) {
     } else if (event.key === "ArrowRight") {
       if (item.menuItems) {
         event.preventDefault();
-        setSubmenu(item.id ?? item.text);
-        window.requestAnimationFrame(() => {
-          current.parentElement
-            ?.querySelector<HTMLButtonElement>(".menu-popup.submenu .menu-item:not(:disabled)")
-            ?.focus();
-        });
+        openSubmenu(item.id ?? item.text, current.parentElement);
       } else {
         stepRoot(1);
       }
+    } else if (event.key === "Enter" || event.key === " ") {
+      if (item.menuItems) {
+        event.preventDefault();
+        openSubmenu(item.id ?? item.text, current.parentElement);
+      }
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
-      const inSubmenu = current.closest(".menu-popup.submenu") !== null;
-      if (inSubmenu) {
+      const parentEntry = current.closest(".menu-popup.submenu")?.parentElement;
+      if (parentEntry) {
         setSubmenu(null);
-        current.closest(".menu-entry")?.querySelector<HTMLButtonElement>(".menu-item")?.focus();
+        parentEntry.querySelector<HTMLButtonElement>(":scope > .menu-item")?.focus();
       } else {
         stepRoot(-1);
       }

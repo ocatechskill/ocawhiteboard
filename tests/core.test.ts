@@ -76,12 +76,15 @@ describe("menu", () => {
       theme: "dark",
       recent: [{ path: "a.owb", name: "a.owb", openedAt: 1 }],
     });
+    expect(menu.map((item) => item.id)).toEqual(["file", "tabs", "view", "tools", "help"]);
     const file = menu.find((item) => item.id === "file");
     const help = menu.find((item) => item.id === "help");
     const view = menu.find((item) => item.id === "view");
+    const themeMenu = view?.menuItems?.find((item) => item.id === "theme");
     expect(JSON.stringify(file)).toContain("a.owb");
     expect(help?.menuItems?.some((item) => item.id === "check-updates")).toBe(true);
-    expect(view?.menuItems?.find((item) => item.id === "theme-dark")?.isChecked).toBe(true);
+    expect(themeMenu?.menuItems?.find((item) => item.id === "theme-dark")?.isChecked).toBe(true);
+    expect(themeMenu?.menuItems?.find((item) => item.id === "theme-light")?.isChecked).toBe(false);
   });
 
   it("groups exports and imports into submenus", () => {
@@ -92,15 +95,46 @@ describe("menu", () => {
 
     const exportIds = exportMenu?.menuItems?.map((item) => item.id) ?? [];
     expect(exportIds).toContain("export-png");
+    expect(exportIds).toContain("export-svg");
     expect(exportIds).toContain("export-pdf");
     expect(exportIds).toContain("export-pptx");
     expect(exportIds).toContain("export-docx");
+    expect(exportIds).toContain("export-pdf-frames");
+    expect(exportIds).toContain("export-pptx-frames");
+    expect(exportIds).toContain("library-export");
     expect(exportIds).toContain("copy-image");
 
     const importIds = importMenu?.menuItems?.map((item) => item.id) ?? [];
     expect(importIds).toContain("insert-pdf");
     expect(importIds).toContain("import-docx");
     expect(importIds).toContain("library-import");
+  });
+
+  it("puts widgets, diagram tools and shortcut editing in the Tools menu", () => {
+    const menu = buildMenu({ theme: "system", recent: [] });
+    const file = menu.find((item) => item.id === "file");
+    const view = menu.find((item) => item.id === "view");
+    const tools = menu.find((item) => item.id === "tools");
+    const help = menu.find((item) => item.id === "help");
+    const toolIds = tools?.menuItems?.map((item) => item.id) ?? [];
+
+    expect(toolIds).toEqual(
+      expect.arrayContaining([
+        "timer",
+        "voting",
+        "code-block",
+        "template-gallery",
+        "mermaid-import",
+        "ai-diagram",
+        "shortcut-editor",
+      ]),
+    );
+    expect(tools?.menuItems?.find((item) => item.id === "template-gallery")?.shortcut).toBe("F10");
+
+    expect(view?.menuItems?.some((item) => item.id === "commands")).toBe(true);
+    expect(view?.menuItems?.some((item) => item.id === "timer")).toBe(false);
+    expect(file?.menuItems?.some((item) => item.id === "settings")).toBe(true);
+    expect(help?.menuItems?.some((item) => ["settings", "commands", "mermaid-import", "ai-diagram"].includes(item.id ?? ""))).toBe(false);
   });
 });
 
@@ -358,10 +392,12 @@ describe("settings", () => {
     expect(normalizeSettings({ theme: "dark", autosaveMs: "5000" }).autosaveMs).toBe(5000);
   });
 
-  it("shows Settings in the Help menu", () => {
+  it("shows Settings in the File menu", () => {
     const menu = buildMenu({ theme: "system", recent: [] });
+    const file = menu.find((item) => item.id === "file");
     const help = menu.find((item) => item.id === "help");
-    expect(help?.menuItems?.some((item) => item.id === "settings")).toBe(true);
+    expect(file?.menuItems?.some((item) => item.id === "settings")).toBe(true);
+    expect(help?.menuItems?.some((item) => item.id === "settings")).toBe(false);
   });
 });
 
