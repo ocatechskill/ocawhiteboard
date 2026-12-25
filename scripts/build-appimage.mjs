@@ -42,6 +42,16 @@ childProcess.spawnSync = function patchedSpawnSync(command, args, options) {
       .replaceAll("{{VERSION}}", version)
       .replaceAll("{{DATE}}", buildDate);
     fs.writeFileSync(path.join(metainfoDir, `${appId}.appdata.xml`), xml);
+
+    // appstreamcli validates the launchable desktop entry from the standard
+    // applications directory, while the builder only writes it at the AppDir
+    // root for appimagetool. Provide it where AppStream expects it as well.
+    const applicationsDir = path.join(appDir, "usr", "share", "applications");
+    fs.mkdirSync(applicationsDir, { recursive: true });
+    fs.copyFileSync(
+      path.join(appDir, `${appId}.desktop`),
+      path.join(applicationsDir, `${appId}.desktop`),
+    );
     console.log(`AppStream metadata added: ${appId}.appdata.xml (${binary}, ${version})`);
   }
   return originalSpawnSync.call(this, command, args, options);
