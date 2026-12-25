@@ -3,6 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Defence in depth for the desktop webview that exposes native APIs.
+         Scripts are limited to the app bundle (plus the inline boot hint and
+         Vite dev preamble), network access to self/GitHub/Neutralino IPC. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.github.com ws://localhost:* ws://127.0.0.1:*; worker-src 'self' blob:; media-src 'self' blob: data:; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'"
+    />
     <title>ocawhiteboard</title>
     <link rel="icon" href="/icons/appIcon.svg" type="image/svg+xml" />
     <script>

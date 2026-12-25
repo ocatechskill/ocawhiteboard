@@ -38,7 +38,7 @@ jobs:
           }
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Download Neutralino runtime
         run: npx neu update
@@ -86,7 +86,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Download Neutralino runtime
         run: npx neu update

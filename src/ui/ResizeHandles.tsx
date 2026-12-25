@@ -14,8 +14,9 @@ type Drag = {
   dir: Direction;
   startX: number;
   startY: number;
-  bounds: WindowBounds;
-  target: WindowBounds;
+  /** Null until the initial window bounds have been read. */
+  bounds: WindowBounds | null;
+  target: WindowBounds | null;
   running: boolean;
   last: string;
 };
@@ -58,10 +59,12 @@ export function ResizeHandles() {
     try {
       while (dragRef.current === drag) {
         const next = drag.target;
+        const bounds = drag.bounds;
+        if (!next || !bounds) break;
         const key = `${next.x},${next.y},${next.width},${next.height}`;
         if (key === drag.last) break;
         drag.last = key;
-        if (next.x !== drag.bounds.x || next.y !== drag.bounds.y) {
+        if (next.x !== bounds.x || next.y !== bounds.y) {
           await nl().window.move(next.x, next.y);
         }
         await nl().window.setSize({ width: next.width, height: next.height });
@@ -76,40 +79,51 @@ export function ResizeHandles() {
   const onPointerDown = async (dir: Direction, event: ReactPointerEvent) => {
     if (!isDesktop() || event.button !== 0) return;
     event.preventDefault();
-    const bounds = await readWindowBounds();
-    if (!bounds) return;
+    const handle = event.currentTarget as HTMLElement;
+    // Register the drag and capture the pointer synchronously so moves/ups
+    // that arrive while window bounds are loading are not lost.
     const drag: Drag = {
       dir,
       startX: event.screenX,
       startY: event.screenY,
-      bounds,
-      target: { ...bounds },
+      bounds: null,
+      target: null,
       running: false,
       last: "",
     };
     dragRef.current = drag;
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      /* capture may be unavailable */
+    }
+    const bounds = await readWindowBounds();
+    if (!bounds || dragRef.current !== drag) return;
+    drag.bounds = bounds;
+    drag.target = { ...bounds };
+    if (drag.last !== "") void apply(drag);
   };
 
   const onPointerMove = (event: ReactPointerEvent) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || !drag.bounds) return;
+    const bounds = drag.bounds;
     const dx = event.screenX - drag.startX;
     const dy = event.screenY - drag.startY;
-    let { x, y, width, height } = drag.bounds;
+    let { x, y, width, height } = bounds;
     if (drag.dir.includes("e")) {
-      width = Math.max(MIN_WIDTH, drag.bounds.width + dx);
+      width = Math.max(MIN_WIDTH, bounds.width + dx);
     }
     if (drag.dir.includes("s")) {
-      height = Math.max(MIN_HEIGHT, drag.bounds.height + dy);
+      height = Math.max(MIN_HEIGHT, bounds.height + dy);
     }
     if (drag.dir.includes("w")) {
-      width = Math.max(MIN_WIDTH, drag.bounds.width - dx);
-      x = drag.bounds.x + (drag.bounds.width - width);
+      width = Math.max(MIN_WIDTH, bounds.width - dx);
+      x = bounds.x + (bounds.width - width);
     }
     if (drag.dir.includes("n")) {
-      height = Math.max(MIN_HEIGHT, drag.bounds.height - dy);
-      y = drag.bounds.y + (drag.bounds.height - height);
+      height = Math.max(MIN_HEIGHT, bounds.height - dy);
+      y = bounds.y + (bounds.height - height);
     }
     drag.target = { x, y, width, height };
     void apply(drag);
@@ -123,10 +137,16 @@ export function ResizeHandles() {
     } catch {
       // Capture may already be gone.
     }
+    if (drag.bounds && drag.target) {
+      // Store the final pointer position even if the last move was throttled.
+      onPointerMove(event);
+    }
     await apply(drag);
     if (dragRef.current === drag) dragRef.current = null;
-    const bounds = await readWindowBounds();
-    if (bounds) await saveWindowBounds(bounds);
+    if (drag.bounds) {
+      const bounds = await readWindowBounds();
+      if (bounds) await saveWindowBounds(bounds);
+    }
   };
 
   if (hidden) return null;

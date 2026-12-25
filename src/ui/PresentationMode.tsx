@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useFocusTrap } from "./useFocusTrap";
 
 // Use a simpler frame type to avoid complex type issues
 type FrameElement = {
@@ -50,11 +51,11 @@ export function PresentationMode({
   onToggleFullscreen,
 }: Props) {
   const overlayRef = useRef<HTMLDivElement>(null);
-  const notesRef = useRef<HTMLTextAreaElement>(null);
   const [showControls, setShowControls] = useState(true);
   const [showNotes, setShowNotes] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const controlsTimeoutRef = useRef<number | null>(null);
+  useFocusTrap(overlayRef);
 
   // Auto-hide controls after 3s of inactivity
   const resetControlsTimer = () => {
@@ -63,12 +64,46 @@ export function PresentationMode({
     controlsTimeoutRef.current = window.setTimeout(() => setShowControls(false), 3000);
   };
 
+  const toggleNotes = () => {
+    setShowNotes((visible) => {
+      const next = !visible;
+      // If focus was inside the notes panel, return it to the slide so
+      // keyboard navigation works again after closing the panel.
+      if (!next) {
+        window.requestAnimationFrame(() => overlayRef.current?.focus());
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     const onMouseMove = () => resetControlsTimer();
     // Capture-phase listener so handled keys never reach Excalidraw's own
     // window-level (bubble-phase) shortcut handlers.
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+      const target = e.target as HTMLElement | null;
+      const typing =
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLInputElement ||
+        Boolean(target?.isContentEditable);
+      if (typing) {
+        // Escape leaves the notes editor instead of closing the presentation.
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          setShowNotes(false);
+          window.requestAnimationFrame(() => overlayRef.current?.focus());
+        }
+        return;
+      }
+      // Let focused buttons/links activate with Space/Enter instead of
+      // advancing the slide.
+      if (
+        target?.closest?.("button, a, select, [role='button']") &&
+        (e.key === " " || e.key === "Enter")
+      ) {
+        return;
+      }
       switch (e.key) {
         case "Escape":
           e.preventDefault();
@@ -102,7 +137,7 @@ export function PresentationMode({
         case "N":
           e.preventDefault();
           e.stopPropagation();
-          setShowNotes((v) => !v);
+          toggleNotes();
           break;
         case "f":
         case "F":
@@ -139,6 +174,11 @@ export function PresentationMode({
     <div
       ref={overlayRef}
       className={`presentation-overlay ${isFullscreen ? "fullscreen" : ""} ${showControls ? "show-controls" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Presentation mode"
+      tabIndex={-1}
+      data-autofocus
       onMouseMove={resetControlsTimer}
       onClick={resetControlsTimer}
     >
@@ -156,7 +196,9 @@ export function PresentationMode({
             type="button"
             className={`presentation-btn ${showNotes ? "active" : ""}`}
             title="Speaker Notes (N)"
-            onClick={() => setShowNotes((v) => !v)}
+            aria-label="Toggle speaker notes"
+            aria-expanded={showNotes}
+            onClick={toggleNotes}
           >
             📝
           </button>
@@ -234,7 +276,9 @@ export function PresentationMode({
             type="button"
             className="presentation-tool-btn"
             title="Speaker Notes (N)"
-            onClick={() => setShowNotes((v) => !v)}
+            aria-label="Toggle speaker notes"
+            aria-expanded={showNotes}
+            onClick={toggleNotes}
           >
             📝
           </button>
@@ -252,15 +296,26 @@ export function PresentationMode({
 
       {/* Speaker Notes Panel */}
       {showNotes && (
-        <aside className="presentation-notes-panel" role="complementary" aria-label="Speaker Notes">
+        <aside
+          className="presentation-notes-panel"
+          role="complementary"
+          aria-label="Speaker Notes"
+        >
           <div className="presentation-notes-header">
             <h3>Speaker Notes</h3>
-            <button type="button" className="presentation-notes-close" onClick={() => setShowNotes(false)}>
+            <button
+              type="button"
+              className="presentation-notes-close"
+              aria-label="Close speaker notes"
+              onClick={() => {
+                setShowNotes(false);
+                overlayRef.current?.focus();
+              }}
+            >
               ✕
             </button>
           </div>
           <textarea
-            ref={notesRef}
             className="presentation-notes-textarea"
             value={speakerNotes}
             onChange={(e) => onSpeakerNotesChange(e.target.value)}

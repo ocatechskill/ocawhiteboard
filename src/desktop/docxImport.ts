@@ -180,22 +180,76 @@ export function htmlToBlocks(root: HtmlNode): {
   const blocks: DocxBlock[] = [];
   let skippedImages = 0;
 
+  type InlinePart =
+    | { kind: "text"; text: string }
+    | { kind: "image"; dataUrl: string; mime: string };
+
+  /** Inline content of a block element in document order: text runs and
+   *  embedded images, including images nested inside links/formatting. */
+  function inlineParts(node: HtmlNode, root = false): InlinePart[] {
+    if (node.tagName === "") return [{ kind: "text", text: node.text }];
+    const tag = node.tagName.toUpperCase();
+    if (tag === "BR") return [{ kind: "text", text: "\n" }];
+    if (tag === "IMG") {
+      const src = node.attributes["src"] ?? "";
+      if (!src.startsWith("data:")) {
+        // External (http...) images cannot be fetched offline.
+        skippedImages += 1;
+        return [];
+      }
+      const mime = mimeFromDataUrl(src);
+      if (!mime) {
+        skippedImages += 1;
+        return [];
+      }
+      return [{ kind: "image", dataUrl: src, mime }];
+    }
+    if (!root && !INLINE_TAGS.has(tag)) return [];
+    return node.children.flatMap((child) => inlineParts(child));
+  }
+
+  /** Emit inline parts as text blocks interleaved with image blocks. */
+  function emitInline(
+    parts: InlinePart[],
+    fontSize: number,
+    indent: number,
+    heading: boolean,
+    prefix = "",
+  ): void {
+    let buffer = "";
+    let wroteText = false;
+    const flush = () => {
+      if (!buffer) return;
+      const text = normalizeHtmlText(buffer);
+      buffer = "";
+      if (!text) return;
+      blocks.push({
+        kind: "text",
+        text: (wroteText ? "" : prefix) + text,
+        fontSize,
+        indent,
+        heading,
+      });
+      wroteText = true;
+    };
+    for (const part of parts) {
+      if (part.kind === "text") {
+        buffer += part.text;
+        continue;
+      }
+      flush();
+      blocks.push({ kind: "image", dataUrl: part.dataUrl, mime: part.mime });
+    }
+    flush();
+  }
+
   /** Handle one UL/OL: bullet or numbered items, then nested lists deeper. */
   function handleList(listNode: HtmlNode, depth: number): void {
     const tag = listNode.tagName.toUpperCase();
     let index = 1;
     for (const li of childElements(listNode, "LI")) {
-      const text = normalizeHtmlText(collectInlineText(li, true));
       const prefix = tag === "UL" ? "\u2022 " : `${index}. `;
-      if (text) {
-        blocks.push({
-          kind: "text",
-          text: prefix + text,
-          fontSize: 18,
-          indent: depth + 1,
-          heading: false,
-        });
-      }
+      emitInline(inlineParts(li, true), 18, depth + 1, false, prefix);
       index += 1;
       // Nested lists inside this item get their own deeper blocks.
       for (const nested of li.children) {
@@ -214,19 +268,13 @@ export function htmlToBlocks(root: HtmlNode): {
 
       const headingSize = headingFontSize(tag);
       if (headingSize !== null) {
-        const text = normalizeHtmlText(collectInlineText(child, true));
-        if (text) {
-          blocks.push({ kind: "text", text, fontSize: headingSize, indent: 0, heading: true });
-        }
+        emitInline(inlineParts(child, true), headingSize, 0, true);
         continue;
       }
 
       switch (tag) {
         case "P": {
-          const text = normalizeHtmlText(collectInlineText(child, true));
-          if (text) {
-            blocks.push({ kind: "text", text, fontSize: 18, indent: depth, heading: false });
-          }
+          emitInline(inlineParts(child, true), 18, depth, false);
           break;
         }
         case "UL":

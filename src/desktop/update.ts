@@ -58,8 +58,29 @@ export function normalizeDigest(value: unknown): string | undefined {
   return /^[0-9a-f]{64}$/.test(hex) ? hex : undefined;
 }
 
+export type ReleasePlatform = "windows" | "linux" | "other";
+
+/** Map a browser/desktop user agent to the release platform we can update. */
+export function detectPlatform(userAgent: string): ReleasePlatform {
+  if (/windows/i.test(userAgent)) return "windows";
+  if (/linux/i.test(userAgent) && !/android/i.test(userAgent)) return "linux";
+  if (/mac\s?os|macintosh|darwin/i.test(userAgent)) return "other";
+  return "other";
+}
+
+/** Whether an asset name is an auto-installable installer for this platform. */
+function isInstallerAsset(name: string, platform: ReleasePlatform): boolean {
+  // The auto-updater only runs verified Windows installers. Linux builds get
+  // the release page instead of executing a mismatched binary.
+  return platform === "windows" && /\.exe$/i.test(name);
+}
+
 /** Parse the latest GitHub release JSON into a check result. */
-export function parseRelease(release: ReleaseInfo, current: string): UpdateCheck {
+export function parseRelease(
+  release: ReleaseInfo,
+  current: string,
+  platform: ReleasePlatform = "windows",
+): UpdateCheck {
   const rawVersion =
     typeof release.tag_name === "string" ? release.tag_name.replace(/^v/i, "") : "";
   if (!rawVersion || typeof release.html_url !== "string") {
@@ -76,9 +97,13 @@ export function parseRelease(release: ReleaseInfo, current: string): UpdateCheck
       for (const asset of release.assets as ReleaseAsset[]) {
         const name = typeof asset.name === "string" ? asset.name : "";
         const url = typeof asset.browser_download_url === "string" ? asset.browser_download_url : "";
-        if (url && /\.exe$/i.test(name)) {
+        const assetDigest = normalizeDigest(asset.digest);
+        // Only offer auto-install when a valid checksum is published. Asset
+        // digests are what make the auto-updater verify before running an
+        // elevated installer, so never fall back to an unverified download.
+        if (url && isInstallerAsset(name, platform) && assetDigest) {
           downloadUrl = url;
-          digest = normalizeDigest(asset.digest);
+          digest = assetDigest;
           if (typeof asset.size === "number" && Number.isFinite(asset.size) && asset.size > 0) {
             size = asset.size;
           }
@@ -128,10 +153,11 @@ function writeReleaseCache(cache: ReleaseCache): void {
 function cachedOrError(
   cache: ReleaseCache | null,
   current: string,
+  platform: ReleasePlatform,
   reason?: "rate-limit",
 ): UpdateCheck {
   if (cache && Date.now() - cache.checkedAt < STALE_CACHE_TTL_MS) {
-    return parseRelease(cache.release, current);
+    return parseRelease(cache.release, current, platform);
   }
   return reason ? { status: "error", reason } : { status: "error" };
 }
@@ -139,13 +165,16 @@ function cachedOrError(
 /** Ask GitHub for the latest release. Network errors return status "error". */
 export async function checkForUpdate(): Promise<UpdateCheck> {
   const current = await getAppVersion();
+  const platform = detectPlatform(
+    typeof navigator !== "undefined" ? navigator.userAgent : "",
+  );
   const cache = readReleaseCache();
   const now = Date.now();
 
   // Serve a recent result without touching the API. This keeps repeated
   // "Check for updates" clicks from burning the unauthenticated hourly quota.
   if (cache && now - cache.checkedAt < CACHE_TTL_MS) {
-    return parseRelease(cache.release, current);
+    return parseRelease(cache.release, current, platform);
   }
 
   try {
@@ -161,24 +190,29 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
       if (response.status === 304) {
         if (!cache) return { status: "error" };
         writeReleaseCache({ ...cache, checkedAt: now });
-        return parseRelease(cache.release, current);
+        return parseRelease(cache.release, current, platform);
       }
 
       if (!response.ok) {
         const rateLimited =
           response.status === 429 ||
           (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0");
-        return cachedOrError(cache, current, rateLimited ? "rate-limit" : undefined);
+        return cachedOrError(
+          cache,
+          current,
+          platform,
+          rateLimited ? "rate-limit" : undefined,
+        );
       }
 
       const data = (await response.json()) as ReleaseInfo;
       writeReleaseCache({ etag: response.headers.get("etag"), release: data, checkedAt: now });
-      return parseRelease(data, current);
+      return parseRelease(data, current, platform);
     } finally {
       window.clearTimeout(timer);
     }
   } catch {
-    return cachedOrError(cache, current);
+    return cachedOrError(cache, current, platform);
   }
 }
 
@@ -227,6 +261,23 @@ async function hasCurl(): Promise<boolean> {
  * GitHub's release redirects do not send CORS headers, so fetch cannot read
  * release assets. A native command bypasses that restriction.
  */
+async function killBackgroundPid(pid: number): Promise<void> {
+  if (!Number.isFinite(pid) || pid <= 0) return;
+  try {
+    // Windows is the only platform with auto-install today; best-effort kill
+    // the background curl without blocking the abort path.
+    await nl().os.execCommand(`taskkill /PID ${Math.trunc(pid)} /T /F`);
+  } catch {
+    /* best-effort */
+  }
+}
+
+/**
+ * Download with the system curl into a unique temporary path. The caller
+ * moves and verifies that path; if the download is aborted, the background
+ * curl is killed and its unique partial file can never be mistaken for a
+ * completed download by a later attempt.
+ */
 async function downloadWithCurl(
   url: string,
   destPath: string,
@@ -240,11 +291,22 @@ async function downloadWithCurl(
   if (!(await hasCurl())) return false;
 
   const command = `curl -fL --retry 3 --connect-timeout 20 --silent --show-error -o ${quotedPath} ${quotedUrl}`;
+  let pid = 0;
   try {
-    await nl().os.execCommand(command, { background: true });
+    const result = await nl().os.execCommand(command, { background: true });
+    pid = typeof result?.pid === "number" ? result.pid : 0;
   } catch {
     return false;
   }
+
+  let killed = false;
+  const killOnce = () => {
+    if (killed || !pid) return;
+    killed = true;
+    void killBackgroundPid(pid);
+  };
+  const onAbort = () => killOnce();
+  signal?.addEventListener("abort", onAbort, { once: true });
 
   const startedAt = Date.now();
   const timeoutMs = 5 * 60 * 1000;
@@ -252,37 +314,50 @@ async function downloadWithCurl(
   let stableTicks = 0;
   let sawFile = false;
 
-  for (;;) {
-    await sleep(500);
-    if (signal?.aborted) return false;
+  try {
+    for (;;) {
+      await sleep(500);
+      if (signal?.aborted) {
+        killOnce();
+        return false;
+      }
 
-    let current = 0;
-    let isFile = false;
-    try {
-      const stats = await nl().filesystem.getStats(destPath);
-      current = stats.size;
-      isFile = stats.isFile;
-    } catch {
-      /* the file may not exist yet */
+      let current = 0;
+      let isFile = false;
+      try {
+        const stats = await nl().filesystem.getStats(destPath);
+        current = stats.size;
+        isFile = stats.isFile;
+      } catch {
+        /* the file may not exist yet */
+      }
+
+      if (isFile) sawFile = true;
+      if (current > 0) onProgress(current, size || current);
+
+      if (size > 0) {
+        // Confirm one extra tick so curl has finished flushing.
+        if (current >= size && current === lastSize) return true;
+      } else if (current > 0 && current === lastSize) {
+        stableTicks += 1;
+        if (stableTicks >= 4) return true;
+      } else {
+        stableTicks = 0;
+      }
+      lastSize = current;
+
+      const elapsed = Date.now() - startedAt;
+      if (elapsed > timeoutMs) {
+        killOnce();
+        return false;
+      }
+      if (!sawFile && elapsed > 30000) {
+        killOnce();
+        return false;
+      }
     }
-
-    if (isFile) sawFile = true;
-    if (current > 0) onProgress(current, size || current);
-
-    if (size > 0) {
-      // Confirm one extra tick so curl has finished flushing.
-      if (current >= size && current === lastSize) return true;
-    } else if (current > 0 && current === lastSize) {
-      stableTicks += 1;
-      if (stableTicks >= 4) return true;
-    } else {
-      stableTicks = 0;
-    }
-    lastSize = current;
-
-    const elapsed = Date.now() - startedAt;
-    if (elapsed > timeoutMs) return false;
-    if (!sawFile && elapsed > 30000) return false;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -341,8 +416,11 @@ export async function startInstaller(installerPath: string): Promise<boolean> {
     await nl().os.open(installerPath);
     return true;
   } catch {
+    // Fall back to a quoted direct execution (paths may contain spaces).
+    const quoted = shellQuote(installerPath);
+    if (!quoted) return false;
     try {
-      await nl().os.execCommand(installerPath, { background: true });
+      await nl().os.execCommand(quoted, { background: true });
       return true;
     } catch {
       return false;
@@ -362,6 +440,8 @@ export async function downloadAndStartUpdate(
 ): Promise<UpdateInstallResult> {
   const downloadUrl = update.downloadUrl;
   if (!downloadUrl) return { status: "failed", reason: "no-download" };
+  // Fail closed: never run an installer we cannot verify.
+  if (!update.digest) return { status: "failed", reason: "checksum" };
 
   let destDir: string;
   try {
@@ -370,39 +450,65 @@ export async function downloadAndStartUpdate(
     return { status: "failed", reason: "download" };
   }
 
+  const baseDir = destDir.replace(/[\\/]+$/, "");
   const fileName = `ocawhiteboard-${update.version}-setup.exe`;
-  const destPath = `${destDir.replace(/[\\/]+$/, "")}/${fileName}`;
+  const finalPath = `${baseDir}/${fileName}`;
+  // Each attempt writes to its own temp path, so an aborted background curl
+  // that lingers can never overwrite or be confused with a verified download.
+  const attemptId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const curlPath = `${baseDir}/ocawhiteboard-${update.version}-${attemptId}.part`;
+
+  const removeQuietly = async (path: string) => {
+    try {
+      await nl().filesystem.remove(path);
+    } catch {
+      /* nothing to clean up */
+    }
+  };
 
   let downloaded: DownloadedFile | null = null;
   if (isDesktop()) {
-    const ok = await downloadWithCurl(downloadUrl, destPath, onProgress, update.size ?? 0, signal);
+    const ok = await downloadWithCurl(downloadUrl, curlPath, onProgress, update.size ?? 0, signal);
     if (ok) {
       let sha256: string | null = null;
       try {
-        const bytes = await nl().filesystem.readBinaryFile(destPath);
+        const bytes = await nl().filesystem.readBinaryFile(curlPath);
         sha256 = await sha256Hex(bytes);
       } catch {
         sha256 = null;
       }
-      downloaded = { path: destPath, sha256 };
+      downloaded = { path: curlPath, sha256 };
     }
   }
   if (!downloaded && !signal?.aborted) {
     downloaded = await downloadFileWithProgress(downloadUrl, destDir, fileName, onProgress, signal);
   }
-  if (!downloaded) return { status: "failed", reason: "download" };
+  if (!downloaded || signal?.aborted) {
+    await removeQuietly(curlPath);
+    await removeQuietly(finalPath);
+    return { status: "failed", reason: "download" };
+  }
 
-  // Verify before running anything elevated. Fail closed when a digest is
-  // published but the download cannot be hashed.
-  if (update.digest && downloaded.sha256 !== update.digest) {
-    try {
-      await nl().filesystem.remove(downloaded.path);
-    } catch {
-      /* best effort cleanup */
-    }
+  // Verify before running anything elevated. Always require a matching digest.
+  if (!update.digest || downloaded.sha256 !== update.digest) {
+    await removeQuietly(downloaded.path);
+    await removeQuietly(curlPath);
     return { status: "failed", reason: "checksum" };
   }
 
-  const started = await startInstaller(downloaded.path);
+  // For the curl path, move the verified temp file to the final installer path.
+  let launchPath = downloaded.path;
+  if (downloaded.path === curlPath) {
+    try {
+      await removeQuietly(finalPath);
+      await nl().filesystem.move(curlPath, finalPath);
+      launchPath = finalPath;
+    } catch {
+      await removeQuietly(curlPath);
+      return { status: "failed", reason: "download" };
+    }
+  }
+
+  const started = await startInstaller(launchPath);
   return started ? { status: "started" } : { status: "failed", reason: "launch" };
 }

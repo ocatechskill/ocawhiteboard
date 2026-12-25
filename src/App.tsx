@@ -11,6 +11,7 @@ type FrameElement = {
   width: number;
   height: number;
   name?: string | null;
+  customData?: Record<string, unknown> | null;
   [key: string]: unknown;
 };
 import { exitApp, setCloseHandler } from "./desktop/close";
@@ -79,10 +80,17 @@ import { TemplateGallery } from "./ui/TemplateGallery";
 import { PdfImportDialog, type PdfImportResult } from "./ui/PdfImportDialog";
 import { insertPdfPages } from "./desktop/pdfInsert";
 import { importDocxBytes, pickDocxFile } from "./desktop/docxImport";
+import {
+  applyFrameOrder,
+  deleteFrameElements,
+  duplicateFrameElements,
+  frameSpeakerNotes,
+  sortFrames,
+  updateFrame,
+} from "./desktop/frameElements";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
-const BASELINE_MS = 600;
 
 /** One open document. `snapshot` is the serialized scene kept while it is inactive. */
 type Doc = {
@@ -135,7 +143,6 @@ export default function App() {
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const [recentOpen, setRecentOpen] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<{ received: number; total: number } | null>(null);
-  const [sessionRestoreRequested, setSessionRestoreRequested] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -151,7 +158,6 @@ export default function App() {
   const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
   const [pdfImportOpen, setPdfImportOpen] = useState(false);
   const [pdfInitialFile, setPdfInitialFile] = useState<{ name: string; bytes: ArrayBuffer } | null>(null);
-  const [speakerNotes, setSpeakerNotes] = useState<Record<string, string>>({});
   const [thumbnailCache, setThumbnailCache] = useState<Map<string, string>>(new Map());
   const updateAbortRef = useRef<AbortController | null>(null);
 
@@ -161,10 +167,13 @@ export default function App() {
   const saveRef = useRef<() => Promise<boolean>>(async () => false);
   const promptOpen = useRef(false);
   const quitStarted = useRef(false);
-  const recoveryChecked = useRef(false);
   const launchChecked = useRef(false);
-  const baselineUntil = useRef(0);
-  const dialogResolve = useRef<((id: string) => void) | null>(null);
+  // Set while loadScene() pushes a restored scene into Excalidraw so its
+  // synthetic onChange does not mark the freshly loaded document dirty.
+  const suppressChangeRef = useRef(false);
+  const dialogQueueRef = useRef<Array<{ request: DialogRequest; resolve: (id: string) => void }>>([]);
+  const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const restoreStarted = useRef(false);
 
   useEffect(() => {
     docsRef.current = docs;
@@ -213,11 +222,7 @@ export default function App() {
     if (!instance) return [];
     const elements = instance.getSceneElements() as any[];
     const frames = elements.filter((el: any): el is FrameElement => el.type === "frame");
-    return frames.sort((a, b) => {
-      const dy = a.y - b.y;
-      if (Math.abs(dy) > 10) return dy;
-      return a.x - b.x;
-    });
+    return sortFrames(frames);
   }, []);
 
   const [activeFrameIndex, setActiveFrameIndex] = useState(0);
@@ -259,18 +264,20 @@ export default function App() {
     void readRecent().then(setRecent).catch(() => undefined);
   }, []);
 
+  // Dialog requests are queued so a second prompt (startup update check,
+  // recovery prompt, unsaved changes) never overwrites an unanswered one.
   const ask = useCallback((request: DialogRequest): Promise<string> => {
     return new Promise((resolve) => {
-      dialogResolve.current = resolve;
-      setDialog(request);
+      dialogQueueRef.current.push({ request, resolve });
+      if (dialogQueueRef.current.length === 1) setDialog(request);
     });
   }, []);
 
   const closeDialog = useCallback((id: string) => {
-    setDialog(null);
-    const resolve = dialogResolve.current;
-    dialogResolve.current = null;
-    resolve?.(id);
+    const current = dialogQueueRef.current.shift();
+    current?.resolve(id);
+    const next = dialogQueueRef.current[0];
+    setDialog(next ? next.request : null);
   }, []);
 
   const applySettings = useCallback((next: Settings) => {
@@ -401,6 +408,13 @@ Download and install it now, or open the release page?`,
 
   const resolvedTheme: "light" | "dark" = resolveTheme(theme, systemDark);
 
+  // Drive the app chrome theme from the explicit (or system-resolved) theme,
+  // not just the OS preference, so the light/dark/system setting applies
+  // everywhere including the sidebar and dialogs.
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
+
   const api = useCallback((): ExcalidrawImperativeAPI => {
     const instance = apiRef.current;
     if (!instance) {
@@ -409,17 +423,29 @@ Download and install it now, or open the release page?`,
     return instance;
   }, []);
 
-  const sceneJson = useCallback((): string => {
+  /** Serialize the live scene together with the Excalidraw scene version. */
+  const snapshotScene = useCallback((): { json: string; version: number } => {
     const instance = api();
-    return sceneFileText(
-      serializeAsJSON(
-        instance.getSceneElements(),
-        instance.getAppState(),
-        instance.getFiles(),
-        "local",
+    const elements = instance.getSceneElements();
+    return {
+      json: sceneFileText(
+        serializeAsJSON(
+          elements,
+          instance.getAppState(),
+          instance.getFiles(),
+          "local",
+        ),
       ),
-    );
+      version: getSceneVersion(elements),
+    };
   }, [api]);
+
+  /** Serialize writes so concurrent saves cannot complete out of order. */
+  const enqueueSave = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const run = saveQueueRef.current.then(task, task);
+    saveQueueRef.current = run.catch(() => undefined);
+    return run;
+  }, []);
 
   const setDocsList = useCallback((next: Doc[]) => {
     docsRef.current = next;
@@ -433,16 +459,21 @@ Download and install it now, or open the release page?`,
   const loadScene = useCallback(
     (json: string | null) => {
       const instance = api();
-      if (!json) {
-        instance.updateScene({ elements: [], appState: { viewBackgroundColor: "#ffffff" } });
+      suppressChangeRef.current = true;
+      try {
+        if (!json) {
+          instance.updateScene({ elements: [], appState: { viewBackgroundColor: "#ffffff" } });
+          instance.history.clear();
+          return;
+        }
+        const restored = restore(parseScene(json), null, null);
+        instance.addFiles(Object.values(restored.files));
+        instance.updateScene({ elements: restored.elements, appState: restored.appState });
         instance.history.clear();
-        return;
+        instance.scrollToContent(restored.elements, { fitToContent: true });
+      } finally {
+        suppressChangeRef.current = false;
       }
-      const restored = restore(parseScene(json), null, null);
-      instance.addFiles(Object.values(restored.files));
-      instance.updateScene({ elements: restored.elements, appState: restored.appState });
-      instance.history.clear();
-      instance.scrollToContent(restored.elements, { fitToContent: true });
     },
     [api],
   );
@@ -475,8 +506,21 @@ Download and install it now, or open the release page?`,
     return getSceneVersion(instance.getSceneElements()) !== savedVersionRef.current;
   }, []);
 
+  /** Serialize the live editor scene once for callers that persist twice. */
+  const serializeLiveScene = useCallback((): string | null => {
+    const instance = apiRef.current;
+    if (!instance) return null;
+    try {
+      return sceneFileText(
+        serializeAsJSON(instance.getSceneElements(), instance.getAppState(), instance.getFiles(), "local"),
+      );
+    } catch {
+      return null;
+    }
+  }, []);
+
   /** Write a recovery snapshot that holds every drawing with unsaved changes. */
-  const persistRecovery = useCallback(async (): Promise<void> => {
+  const persistRecovery = useCallback(async (liveSnapshot?: string | null): Promise<void> => {
     if (!isDesktop()) return;
     const instance = apiRef.current;
     if (!instance) return;
@@ -489,14 +533,7 @@ Download and install it now, or open the release page?`,
       if (!dirty) continue;
       let json = doc.snapshot;
       if (isActive) {
-        json = sceneFileText(
-          serializeAsJSON(
-            instance.getSceneElements(),
-            instance.getAppState(),
-            instance.getFiles(),
-            "local",
-          ),
-        );
+        json = liveSnapshot ?? serializeLiveScene() ?? doc.snapshot;
       }
       if (!json) continue;
       try {
@@ -516,30 +553,34 @@ Download and install it now, or open the release page?`,
     } catch {
       // Recovery is best-effort; a failed write must not block editing.
     }
-  }, [liveDirty]);
+  }, [liveDirty, serializeLiveScene]);
 
-  const persistSession = useCallback(async (): Promise<void> => {
+  const persistSession = useCallback(async (liveSnapshot?: string | null): Promise<void> => {
     if (!isDesktop()) return;
     const instance = apiRef.current;
     try {
       const docs = docsRef.current;
-      const activeIndex = Math.max(0, docs.findIndex((d) => d.id === activeIdRef.current));
+      const active = activeIdRef.current;
+      const activeIndex = Math.max(0, docs.findIndex((d) => d.id === active));
       const tabs = docs.map((d) => {
+        const isActive = d.id === active;
         let snapshot = d.snapshot;
-        if (d.id === activeIdRef.current && instance) {
+        let dirty = d.dirty;
+        if (isActive && instance) {
           try {
-            snapshot = sceneFileText(serializeAsJSON(instance.getSceneElements(), instance.getAppState(), instance.getFiles(), "local"));
+            snapshot = liveSnapshot ?? serializeLiveScene() ?? d.snapshot;
+            dirty = liveDirty();
           } catch {
             snapshot = d.snapshot;
           }
         }
-        return { path: d.path, name: d.name, snapshot };
+        return { path: d.path, name: d.name, snapshot, dirty };
       });
       await writeSession({ savedAt: Date.now(), activeIndex, tabs });
     } catch {
       // Best-effort.
     }
-  }, []);
+  }, [liveDirty, serializeLiveScene]);
 
   const switchTo = useCallback(
     (id: string) => {
@@ -550,17 +591,36 @@ Download and install it now, or open the release page?`,
       activeIdRef.current = id;
       setActiveId(id);
       savedVersionRef.current = target.savedVersion;
-      baselineUntil.current = Date.now() + BASELINE_MS;
       loadScene(target.snapshot);
     },
     [detachActive, loadScene],
   );
 
-  const markSaved = useCallback(() => {
+  /**
+   * Record a completed save against the document and scene version that were
+   * actually written. Edits made while the write was in progress keep the
+   * document dirty instead of being marked as saved.
+   */
+  const markSaved = useCallback((id: string, version: number) => {
     const instance = apiRef.current;
-    const version = instance ? getSceneVersion(instance.getSceneElements()) : 0;
-    savedVersionRef.current = version;
-    setDoc(activeIdRef.current, { savedVersion: version, dirty: false });
+    const isActive = activeIdRef.current === id && instance !== null;
+    let dirty: boolean;
+    if (isActive) {
+      dirty = getSceneVersion(instance.getSceneElements()) !== version;
+      savedVersionRef.current = version;
+    } else {
+      const doc = docsRef.current.find((entry) => entry.id === id);
+      if (doc?.snapshot) {
+        try {
+          dirty = getSceneVersion(parseScene(doc.snapshot).elements) !== version;
+        } catch {
+          dirty = doc.dirty;
+        }
+      } else {
+        dirty = doc?.dirty ?? false;
+      }
+    }
+    setDoc(id, { savedVersion: version, dirty });
   }, [setDoc]);
 
   const addTab = useCallback(
@@ -570,7 +630,6 @@ Download and install it now, or open the release page?`,
       activeIdRef.current = doc.id;
       setActiveId(doc.id);
       savedVersionRef.current = doc.savedVersion;
-      baselineUntil.current = Date.now() + BASELINE_MS;
       if (apiRef.current) loadScene(doc.snapshot);
     },
     [detachActive, loadScene, setDocsList],
@@ -588,7 +647,6 @@ Download and install it now, or open the release page?`,
         current.path === null &&
         getSceneVersion(instance.getSceneElements()) === 0 &&
         !liveDirty();
-      baselineUntil.current = Date.now() + BASELINE_MS;
       if (blank) {
         const id = activeIdRef.current;
         loadScene(json);
@@ -636,7 +694,6 @@ Download and install it now, or open the release page?`,
       activeIdRef.current = restored.id;
       setActiveId(restored.id);
       savedVersionRef.current = restored.savedVersion;
-      baselineUntil.current = Date.now() + BASELINE_MS;
       if (apiRef.current) loadScene(restored.snapshot);
       setMessage(`Reopened ${restored.name}`);
       return next;
@@ -678,52 +735,77 @@ Download and install it now, or open the release page?`,
     [persistSession, setDocsList],
   );
 
-  const handleSaveAs = useCallback(async (): Promise<boolean> => {
+  const handleSaveAs = useCallback((): Promise<boolean> => {
     const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
-    if (!doc) return false;
+    if (!doc) return Promise.resolve(false);
+    const docId = doc.id;
     const suggested = withExtension(doc.name === UNTITLED ? "drawing" : doc.name, "owb");
+    // Capture the drawing at the moment the command was invoked so a tab
+    // switch while queued or while the file dialog is open cannot save the
+    // wrong live scene into this document.
+    let snapshot: { json: string; version: number };
     try {
-      const json = sceneJson();
-      if (!isDesktop()) {
-        downloadBlob(new Blob([json], { type: "application/json" }), suggested);
-        setDoc(doc.id, { name: suggested, dirty: false });
-        markSaved();
-        setMessage("Downloaded");
-        return true;
-      }
-      const path = await chooseSavePath(suggested);
-      if (!path) return false;
-      const target = withExtension(path, "owb");
-      await saveScene(target, json);
-      setDoc(doc.id, { path: target, name: fileNameOf(target) });
-      markSaved();
-      void persistRecovery();
-      const entries = await addRecent(target, fileNameOf(target)).catch(() => null);
-      if (entries) setRecent(entries);
-      setMessage("Saved");
-      return true;
+      snapshot = snapshotScene();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save the file.");
-      return false;
+      return Promise.resolve(false);
     }
-  }, [markSaved, persistRecovery, sceneJson, setDoc]);
+    return enqueueSave(async () => {
+      try {
+        const { json, version } = snapshot;
+        if (!isDesktop()) {
+          downloadBlob(new Blob([json], { type: "application/json" }), suggested);
+          setDoc(docId, { name: suggested });
+          markSaved(docId, version);
+          setMessage("Downloaded");
+          return true;
+        }
+        const path = await chooseSavePath(suggested);
+        if (!path) return false;
+        const target = withExtension(path, "owb");
+        await saveScene(target, json);
+        setDoc(docId, { path: target, name: fileNameOf(target) });
+        markSaved(docId, version);
+        void persistRecovery();
+        const entries = await addRecent(target, fileNameOf(target)).catch(() => null);
+        if (entries) setRecent(entries);
+        setMessage("Saved");
+        return true;
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : "Could not save the file.");
+        return false;
+      }
+    });
+  }, [enqueueSave, markSaved, persistRecovery, setDoc, snapshotScene]);
 
-  const handleSave = useCallback(async (): Promise<boolean> => {
+  const handleSave = useCallback((): Promise<boolean> => {
     const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
     if (!doc || !doc.path) {
       return handleSaveAs();
     }
+    const docId = doc.id;
+    const path = doc.path;
+    let snapshot: { json: string; version: number };
     try {
-      await saveScene(doc.path, sceneJson());
-      markSaved();
-      void persistRecovery();
-      setMessage("Saved");
-      return true;
+      snapshot = snapshotScene();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save the file.");
-      return false;
+      return Promise.resolve(false);
     }
-  }, [handleSaveAs, markSaved, persistRecovery, sceneJson]);
+    return enqueueSave(async () => {
+      try {
+        const { json, version } = snapshot;
+        await saveScene(path, json);
+        markSaved(docId, version);
+        void persistRecovery();
+        setMessage("Saved");
+        return true;
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : "Could not save the file.");
+        return false;
+      }
+    });
+  }, [enqueueSave, handleSaveAs, markSaved, persistRecovery, snapshotScene]);
 
   useEffect(() => {
     saveRef.current = handleSave;
@@ -775,9 +857,9 @@ Download and install it now, or open the release page?`,
         activeIdRef.current = fresh.id;
         setActiveId(fresh.id);
         savedVersionRef.current = 0;
-        baselineUntil.current = Date.now() + BASELINE_MS;
         loadScene(null);
         void clearRecovery().catch(() => undefined);
+        void persistSession();
         return;
       }
       const index = list.findIndex((doc) => doc.id === id);
@@ -785,6 +867,7 @@ Download and install it now, or open the release page?`,
       if (id !== activeIdRef.current) {
         setDocsList(remaining);
         void persistRecovery();
+        void persistSession();
         return;
       }
       const target = remaining[Math.min(index, remaining.length - 1)];
@@ -792,34 +875,37 @@ Download and install it now, or open the release page?`,
       activeIdRef.current = target.id;
       setActiveId(target.id);
       savedVersionRef.current = target.savedVersion;
-      baselineUntil.current = Date.now() + BASELINE_MS;
       loadScene(target.snapshot);
       void persistRecovery();
+      void persistSession();
     },
-    [confirmCloseTab, loadScene, persistRecovery, setDocsList],
+    [confirmCloseTab, loadScene, persistRecovery, persistSession, setDocsList],
   );
 
   const closeOtherTabs = useCallback(async (keepId: string) => {
-    const list = docsRef.current;
-    const others = list.filter((doc) => doc.id !== keepId);
+    const otherIds = docsRef.current.filter((doc) => doc.id !== keepId).map((doc) => doc.id);
     const closed: Doc[] = [];
-    for (const doc of others) {
-      if (!(await confirmCloseTab(doc.id))) return;
-      if (doc.snapshot) closed.push(doc);
+    for (const id of otherIds) {
+      if (!(await confirmCloseTab(id))) return;
+      // Re-read after the prompt: confirming "Save" can switch tabs and
+      // rewrite snapshots, so a list captured before the await is stale.
+      const current = docsRef.current.find((doc) => doc.id === id);
+      if (current?.snapshot) closed.push(current);
     }
     if (closed.length > 0) setClosedTabs((prev) => [...prev, ...closed].slice(-20));
-    setDocsList(list.filter((doc) => doc.id === keepId));
     if (activeIdRef.current !== keepId) switchTo(keepId);
+    setDocsList(docsRef.current.filter((doc) => doc.id === keepId));
     void persistRecovery();
     void persistSession();
   }, [confirmCloseTab, persistRecovery, persistSession, setDocsList, switchTo]);
 
   const closeAllTabs = useCallback(async () => {
-    const list = docsRef.current;
+    const ids = docsRef.current.map((doc) => doc.id);
     const closed: Doc[] = [];
-    for (const doc of list) {
-      if (!(await confirmCloseTab(doc.id))) return;
-      if (doc.snapshot) closed.push(doc);
+    for (const id of ids) {
+      if (!(await confirmCloseTab(id))) return;
+      const current = docsRef.current.find((doc) => doc.id === id);
+      if (current?.snapshot) closed.push(current);
     }
     if (closed.length > 0) setClosedTabs((prev) => [...prev, ...closed].slice(-20));
     const fresh = newDoc();
@@ -827,7 +913,6 @@ Download and install it now, or open the release page?`,
     activeIdRef.current = fresh.id;
     setActiveId(fresh.id);
     savedVersionRef.current = 0;
-    baselineUntil.current = Date.now() + BASELINE_MS;
     loadScene(null);
     void clearRecovery().catch(() => undefined);
     void persistSession();
@@ -1064,20 +1149,19 @@ Download and install it now, or open the release page?`,
   }, [frames]);
 
   const handleReorderFrames = useCallback((newFrames: FrameElement[]) => {
-    // Frames are reordered by updating their positions
-    // This is a simplified version - in practice you'd need to update the scene
     const instance = apiRef.current;
     if (!instance) return;
     const elements = instance.getSceneElements() as any[];
-    const updatedElements = elements.map((el) => {
-      const newFrame = newFrames.find((f) => f.id === el.id);
-      if (newFrame && el.type === "frame") {
-        return { ...el, x: newFrame.x, y: newFrame.y };
-      }
-      return el;
-    });
+    const activeFrameId = frames[activeFrameIndex]?.id;
+    // Persist slide order on the frames themselves (scene geometry is left
+    // untouched so diagrams keep their positions).
+    const updatedElements = applyFrameOrder(elements, newFrames.map((frame) => frame.id));
     instance.updateScene({ elements: updatedElements });
-  }, []);
+    if (activeFrameId) {
+      const nextIndex = newFrames.findIndex((frame) => frame.id === activeFrameId);
+      if (nextIndex >= 0) setActiveFrameIndex(nextIndex);
+    }
+  }, [activeFrameIndex, frames]);
 
   const handleAddFrame = useCallback(() => {
     const instance = apiRef.current;
@@ -1103,52 +1187,71 @@ Download and install it now, or open the release page?`,
       roundness: null,
       seed: Date.now(),
       version: 1,
-      versionNonce: Date.now().toString(),
+      versionNonce: Math.floor(Math.random() * 0x7fffffff),
       groupIds: [],
       boundElements: [],
       updated: Date.now(),
       link: null,
       locked: false,
     };
-    instance.updateScene({ elements: [...elements, newFrame] });
-  }, [frames.length]);
+    // Give every frame an explicit slide order so the new frame lands last.
+    const ordered = applyFrameOrder([...elements, newFrame], [
+      ...frames.map((frame) => frame.id),
+      newFrame.id,
+    ]);
+    instance.updateScene({ elements: ordered });
+  }, [frames]);
 
   const handleDeleteFrame = useCallback((index: number) => {
     if (frames.length <= 1) return;
     const instance = apiRef.current;
     if (!instance) return;
-    const frameId = frames[index].id;
-    const elements = (instance.getSceneElements() as any[]).filter((el) => el.id !== frameId);
-    instance.updateScene({ elements });
+    const frame = frames[index];
+    if (!frame) return;
+    // Delete the frame together with every element that belongs to it.
+    const elements = instance.getSceneElements() as any[];
+    instance.updateScene({ elements: deleteFrameElements(elements, frame.id) });
   }, [frames]);
 
   const handleDuplicateFrame = useCallback((index: number) => {
     const instance = apiRef.current;
     if (!instance) return;
     const frame = frames[index];
+    if (!frame) return;
+    const newFrameId = `frame-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    let counter = 0;
+    const makeId = () => `el-${Date.now()}-${counter++}-${Math.random().toString(36).slice(2, 7)}`;
     const elements = instance.getSceneElements() as any[];
-    const newFrame = {
-      ...frame,
-      id: `frame-${Date.now()}`,
-      x: frame.x + 50,
-      y: frame.y + 50,
-      name: frame.name ? `${frame.name} (copy)` : `Slide ${frames.length + 1}`,
-      seed: Date.now(),
-      versionNonce: Date.now().toString(),
-      updated: Date.now(),
-    };
-    instance.updateScene({ elements: [...elements, newFrame] });
+    // Copy the frame and its children, then append the copy to the slide order.
+    const copied = duplicateFrameElements(elements, frame.id, newFrameId, makeId);
+    const ordered = applyFrameOrder(copied, [
+      ...frames.map((entry) => entry.id),
+      newFrameId,
+    ]);
+    instance.updateScene({ elements: ordered });
   }, [frames]);
 
   const handleRenameFrame = useCallback((index: number, name: string) => {
     const instance = apiRef.current;
     if (!instance) return;
-    const frameId = frames[index].id;
-    const elements = (instance.getSceneElements() as any[]).map((el) =>
-      el.id === frameId ? { ...el, name } : el
-    );
+    const frameId = frames[index]?.id;
+    if (!frameId) return;
+    const elements = updateFrame(instance.getSceneElements() as any[], frameId, { name });
     instance.updateScene({ elements });
   }, [frames]);
+
+  const currentFrameNotes = currentFrame ? frameSpeakerNotes(currentFrame) : "";
+
+  const handleSpeakerNotesChange = useCallback((notes: string) => {
+    const instance = apiRef.current;
+    const frameId = currentFrame?.id;
+    if (!instance || !frameId) return;
+    // Persist notes on the frame so exports and saved files include them.
+    const elements = updateFrame(instance.getSceneElements() as any[], frameId, {
+      speakerNotes: notes,
+    });
+    instance.updateScene({ elements });
+  }, [currentFrame?.id]);
 
   // Timer widget handlers
   const handleTimer = useCallback(() => {
@@ -1188,6 +1291,16 @@ Download and install it now, or open the release page?`,
   const handleTemplateGalleryClose = useCallback(() => {
     setTemplateGalleryOpen(false);
   }, []);
+
+  // Templates are inserted into a fresh tab, never over the current drawing.
+  const prepareTemplateTab = useCallback(() => {
+    addTab(newDoc());
+    return true;
+  }, [addTab]);
+
+  const markTemplateApplied = useCallback(() => {
+    setDoc(activeIdRef.current, { dirty: liveDirty() });
+  }, [liveDirty, setDoc]);
 
   // PDF import handlers
   const handleInsertPdf = useCallback(() => {
@@ -1547,13 +1660,14 @@ Download and install it now, or open the release page?`,
     [recent, runAction],
   );
 
-  /** Palette items - includes Settings entry. */
+  /** Palette items - includes Settings entry. Shortcut hints follow live settings. */
+  const sc = (id: string, fallback: string): string => shortcuts[id] ?? fallback;
   const paletteItems: PaletteItem[] = [
-    { id: "new", label: "New drawing", shortcut: "Ctrl+N", keywords: "create blank" },
-    { id: "open", label: "Open drawing...", shortcut: "Ctrl+O", keywords: "load file owb" },
+    { id: "new", label: "New drawing", shortcut: sc("new", "Ctrl+N"), keywords: "create blank" },
+    { id: "open", label: "Open drawing...", shortcut: sc("open", "Ctrl+O"), keywords: "load file owb" },
     { id: "show-recent", label: "Show recent drawings", keywords: "history recent panel" },
-    { id: "save", label: "Save", shortcut: "Ctrl+S", keywords: "store file" },
-    { id: "save-as", label: "Save as...", shortcut: "Ctrl+Shift+S", keywords: "save copy" },
+    { id: "save", label: "Save", shortcut: sc("save", "Ctrl+S"), keywords: "store file" },
+    { id: "save-as", label: "Save as...", shortcut: sc("save-as", "Ctrl+Shift+S"), keywords: "save copy" },
     { id: "export-png", label: "Export PNG...", keywords: "image picture download png" },
     { id: "export-svg", label: "Export SVG...", keywords: "vector image download svg" },
     { id: "export-pdf", label: "Export PDF...", keywords: "document print pdf download" },
@@ -1561,13 +1675,13 @@ Download and install it now, or open the release page?`,
     { id: "export-pdf-frames", label: "Export Frames as PDF...", keywords: "document print pdf frames slides download" },
     { id: "export-pptx-frames", label: "Export Frames as PPTX...", keywords: "presentation powerpoint frames slides download" },
     { id: "export-docx", label: "Export DOCX...", keywords: "word document docx handout lesson pages download" },
-    { id: "presentation-mode", label: "Presentation Mode", shortcut: "F5", keywords: "present slideshow fullscreen" },
-    { id: "frame-thumbnails", label: "Frame Thumbnails", shortcut: "F6", keywords: "slides sorter sidebar frames" },
-    { id: "timer", label: "Timer", shortcut: "F7", keywords: "countdown stopwatch timebox" },
-    { id: "voting", label: "Voting / Polling", shortcut: "F8", keywords: "poll vote survey dot voting" },
-    { id: "code-block", label: "Code Block", shortcut: "F9", keywords: "code snippet syntax highlight programming" },
-    { id: "template-gallery", label: "Template Gallery", shortcut: "F10", keywords: "templates starter lecture lesson presentation kanban" },
-    { id: "copy-image", label: "Copy as image", shortcut: "Ctrl+Shift+C", keywords: "clipboard png copy" },
+    { id: "presentation-mode", label: "Presentation Mode", shortcut: sc("presentation-mode", "F5"), keywords: "present slideshow fullscreen" },
+    { id: "frame-thumbnails", label: "Frame Thumbnails", shortcut: sc("frame-thumbnails", "F6"), keywords: "slides sorter sidebar frames" },
+    { id: "timer", label: "Timer", shortcut: sc("timer", "F7"), keywords: "countdown stopwatch timebox" },
+    { id: "voting", label: "Voting / Polling", shortcut: sc("voting", "F8"), keywords: "poll vote survey dot voting" },
+    { id: "code-block", label: "Code Block", shortcut: sc("code-block", "F9"), keywords: "code snippet syntax highlight programming" },
+    { id: "template-gallery", label: "Template Gallery", shortcut: sc("template-gallery", "F10"), keywords: "templates starter lecture lesson presentation kanban" },
+    { id: "copy-image", label: "Copy as image", shortcut: sc("copy-image", "Ctrl+Shift+C"), keywords: "clipboard png copy" },
     { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
     { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
     { id: "insert-pdf", label: "Insert PDF...", keywords: "pdf document import annotate worksheet scan pages" },
@@ -1584,10 +1698,10 @@ Download and install it now, or open the release page?`,
     { id: "feedback", label: "Feedback", keywords: "open github issue" },
     { id: "recent-clear", label: "Clear recent files", keywords: "history remove list" },
     { id: "quit", label: "Exit", keywords: "close quit app" },
-    { id: "rename-tab", label: "Rename tab...", shortcut: "F2", keywords: "tab name edit" },
+    { id: "rename-tab", label: "Rename tab...", shortcut: sc("rename-tab", "F2"), keywords: "tab name edit" },
     { id: "close-other", label: "Close other tabs", keywords: "tab close keep" },
     { id: "close-all", label: "Close all tabs", keywords: "tab close all" },
-    { id: "reopen-tab", label: "Reopen closed tab", shortcut: "Ctrl+Shift+T", keywords: "tab reopen restore closed" },
+    { id: "reopen-tab", label: "Reopen closed tab", shortcut: sc("reopen-tab", "Ctrl+Shift+T"), keywords: "tab reopen restore closed" },
     { id: "settings", label: "Settings...", keywords: "app preferences theme autosave appearance" },
     { id: "shortcut-editor", label: "Shortcut editor", keywords: "keys hotkeys keybindings customize" },
     { id: "ai-diagram", label: "AI diagram from text", keywords: "ai artificial intelligence generate diagram" },
@@ -1651,44 +1765,101 @@ Download and install it now, or open the release page?`,
     void checkForUpdate().then((result) => showUpdateResult(result, false));
   }, [showUpdateResult]);
 
-  // Restore open tabs from session, unless a file was launched from OS.
+  // Startup restore: offer crash recovery first; if it is absent or declined,
+  // continue with the last open-tab session. Runs once after the editor is ready.
   useEffect(() => {
-    if (!editorReady) return;
-    if (sessionRestoreRequested) return;
-    setSessionRestoreRequested(true);
+    if (!editorReady || restoreStarted.current) return;
+    restoreStarted.current = true;
     if (!isDesktop()) return;
+    // A file was passed by the OS, so do not cover it with a prompt or restore.
     if (launchFilePath()) return;
+
+    const restoreSession = async () => {
+      const record = await readSession();
+      if (!record || record.tabs.length === 0) return;
+      const count = record.tabs.length;
+      const idx = Math.min(record.activeIndex, count - 1);
+      const tabs = record.tabs.map((entry) => {
+        const doc = newDoc();
+        doc.path = entry.path;
+        doc.name = entry.name;
+        doc.snapshot = entry.snapshot;
+        let savedVersion = -1;
+        if (!entry.dirty) {
+          try {
+            savedVersion = entry.snapshot
+              ? getSceneVersion(parseScene(entry.snapshot).elements)
+              : 0;
+          } catch {
+            savedVersion = -1;
+          }
+        }
+        doc.savedVersion = savedVersion;
+        doc.dirty = entry.dirty || savedVersion < 0;
+        return doc;
+      });
+      setDocsList(tabs);
+      activeIdRef.current = tabs[idx].id;
+      setActiveId(tabs[idx].id);
+      savedVersionRef.current = tabs[idx].savedVersion;
+      loadScene(tabs[idx].snapshot);
+      setMessage(
+        count === 1 ? "Restored one drawing" : `Restored ${count} drawings`,
+      );
+    };
+
     void (async () => {
       try {
-        const recovery = await readRecovery();
-        if (recovery && recovery.docs.length > 0) return;
-        const record = await readSession();
-        if (!record || record.tabs.length === 0) return;
-        const count = record.tabs.length;
-        const idx = Math.min(record.activeIndex, count - 1);
-        const tabs = record.tabs.map((entry) => {
-          const doc = newDoc();
-          doc.path = entry.path;
-          doc.name = entry.name;
-          doc.snapshot = entry.snapshot;
-          doc.savedVersion = -1;
-          doc.dirty = true;
-          return doc;
-        });
-        setDocsList(tabs);
-        activeIdRef.current = tabs[idx].id;
-        setActiveId(tabs[idx].id);
-        savedVersionRef.current = -1;
-        baselineUntil.current = 0;
-        loadScene(tabs[idx].snapshot);
-        setMessage(
-          count === 1 ? "Restored one drawing" : `Restored ${count} drawings`,
-        );
+        const record = await readRecovery();
+        if (record && record.docs.length > 0) {
+          const count = record.docs.length;
+          const answer = await ask({
+            title: "Recover drawings?",
+            body:
+              count === 1
+                ? `ocawhiteboard closed before it saved "${record.docs[0].name}". Recover the unsaved work?`
+                : `ocawhiteboard closed before it saved ${count} drawings. Recover the unsaved work?`,
+            cancelId: "discard",
+            actions: [
+              { id: "recover", label: "Recover", primary: true },
+              { id: "discard", label: "Discard" },
+            ],
+          });
+          if (answer === "recover") {
+            const instance = apiRef.current;
+            if (!instance) return;
+            const activeIndex = Math.min(record.activeIndex, count - 1);
+            const restoredDocs = record.docs.map((entry) => {
+              const doc = newDoc();
+              doc.path = entry.path;
+              doc.name = entry.name;
+              doc.snapshot = JSON.stringify(entry.scene);
+              doc.savedVersion = -1;
+              doc.dirty = true;
+              return doc;
+            });
+            const activeDoc = restoredDocs[activeIndex];
+            setDocsList(restoredDocs);
+            activeIdRef.current = activeDoc.id;
+            setActiveId(activeDoc.id);
+            // Recovered work stays dirty until the user saves it.
+            savedVersionRef.current = -1;
+            loadScene(activeDoc.snapshot);
+            setMessage(
+              count === 1 ? "Recovered unsaved changes" : `Recovered ${count} drawings`,
+            );
+            return;
+          }
+          // Declined recovery: clear it, then restore the normal session below.
+          await clearRecovery();
+        }
+        await restoreSession();
       } catch {
-        // A broken session file must not block startup.
+        // A broken recovery/session file must not block startup.
+        await restoreSession().catch(() => undefined);
       }
     })();
-  }, [editorReady, sessionRestoreRequested, loadScene, setDocsList]);
+  }, [ask, editorReady, loadScene, setDocsList]);
 
   // Drag and drop: open a dropped drawing file (.owb) in a tab, or start the
   // PDF import dialog for a dropped .pdf.
@@ -1750,16 +1921,18 @@ Download and install it now, or open the release page?`,
     };
   }, [openDoc, runDocxImport]);
 
-  // Autosave: keep a recovery snapshot of all dirty drawings.
+  // Autosave: keep a recovery snapshot of all dirty drawings. The live scene
+  // is serialized once and shared by the recovery and session writes.
   useEffect(() => {
     if (!isDesktop()) return;
     if (autosaveMs <= 0) return;
     const timer = window.setInterval(() => {
-      void persistRecovery();
-      void persistSession();
+      const live = serializeLiveScene();
+      void persistRecovery(live);
+      void persistSession(live);
     }, autosaveMs);
     return () => window.clearInterval(timer);
-  }, [persistRecovery, persistSession, autosaveMs]);
+  }, [persistRecovery, persistSession, serializeLiveScene, autosaveMs]);
 
   /** Open a drawing or library file from a path, e.g. a file association launch. */
   const openFromPath = useCallback(
@@ -1812,65 +1985,45 @@ Download and install it now, or open the release page?`,
     });
   }, [editorReady, openFromPath]);
 
-  // Crash recovery: offer the previous session's unsaved drawings once.
-  useEffect(() => {
-    if (!editorReady || recoveryChecked.current) return;
-    recoveryChecked.current = true;
-    if (!isDesktop()) return;
-    // A file was passed by the OS, so do not cover it with a recovery prompt.
-    if (launchFilePath()) return;
-    void (async () => {
-      try {
-        const record = await readRecovery();
-        if (!record || record.docs.length === 0) return;
-        const count = record.docs.length;
-        const answer = await ask({
-          title: "Recover drawings?",
-          body:
-            count === 1
-              ? `ocawhiteboard closed before it saved "${record.docs[0].name}". Recover the unsaved work?`
-              : `ocawhiteboard closed before it saved ${count} drawings. Recover the unsaved work?`,
-          cancelId: "discard",
-          actions: [
-            { id: "recover", label: "Recover", primary: true },
-            { id: "discard", label: "Discard" },
-          ],
-        });
-        if (answer !== "recover") {
-          await clearRecovery();
-          return;
-        }
-        const instance = apiRef.current;
-        if (!instance) return;
-        const activeIndex = Math.min(record.activeIndex, count - 1);
-        const restoredDocs = record.docs.map((entry) => {
-          const doc = newDoc();
-          doc.path = entry.path;
-          doc.name = entry.name;
-          doc.snapshot = JSON.stringify(entry.scene);
-          doc.savedVersion = -1;
-          doc.dirty = true;
-          return doc;
-        });
-        const activeDoc = restoredDocs[activeIndex];
-        setDocsList(restoredDocs);
-        activeIdRef.current = activeDoc.id;
-        setActiveId(activeDoc.id);
-        loadScene(activeDoc.snapshot);
-        // Recovered work stays dirty until the user saves it.
-        savedVersionRef.current = -1;
-        baselineUntil.current = 0;
-        setMessage(
-          count === 1 ? "Recovered unsaved changes" : `Recovered ${count} drawings`,
-        );
-      } catch {
-        // A broken recovery file must not block startup.
-      }
-    })();
-  }, [ask, editorReady, loadScene, setDocsList]);
+  // Crash recovery and session restore run together in the startup effect above,
+  // so declining recovery still restores the last open tabs.
+
+  // True while a modal surface is open; global shortcuts must not fire behind it.
+  const modalOpen =
+    dialog !== null ||
+    paletteOpen ||
+    recentOpen ||
+    settingsOpen ||
+    shortcutsOpen ||
+    diagramOpen ||
+    templateGalleryOpen ||
+    pdfImportOpen ||
+    presentationMode;
 
   useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      const el = target as HTMLElement | null;
+      if (!el || typeof el.tagName !== "string") return false;
+      const tag = el.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        el.isContentEditable ||
+        el.closest?.("[contenteditable='true']") !== null
+      );
+    };
     const onKeyDown = (event: KeyboardEvent) => {
+      // Never hijack typing or keys while a modal dialog is open.
+      if (isEditableTarget(event.target)) return;
+      if (
+        document.querySelector(
+          "[role='dialog'][aria-modal='true'], .dialog-backdrop, .template-gallery-overlay",
+        )
+      ) {
+        return;
+      }
+      if (modalOpen) return;
       const matched = SHORTCUT_ACTIONS.find((action) => {
         const shortcut = shortcuts[action.id] ?? action.default;
         return shortcutMatches(shortcut, event);
@@ -1915,8 +2068,8 @@ Download and install it now, or open the release page?`,
     };
     const onRenameKey = (event: KeyboardEvent) => {
       if (event.key === "F2") {
-        const tag = (event.target as HTMLElement | null)?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA") return;
+        if (isEditableTarget(event.target)) return;
+        if (modalOpen) return;
         event.preventDefault();
         startRename(activeIdRef.current);
       }
@@ -1927,7 +2080,7 @@ Download and install it now, or open the release page?`,
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onRenameKey);
     };
-  }, [shortcuts, runAction, handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs, reopenClosedTab, startRename]);
+  }, [shortcuts, runAction, handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs, reopenClosedTab, startRename, modalOpen]);
 
   return (
     <div className={`app ${presentationMode ? "presentation-active" : ""}`}>
@@ -1935,7 +2088,12 @@ Download and install it now, or open the release page?`,
         fileName={fileName}
         filePath={filePath}
         dirty={dirty}
-        menu={<MenuBar menu={buildMenu({ theme, recent })} onSelect={handleMenuSelect} />}
+        menu={
+          <MenuBar
+            menu={buildMenu({ theme, recent, shortcuts })}
+            onSelect={handleMenuSelect}
+          />
+        }
         onClose={() => void requestExit()}
       />
 
@@ -1965,9 +2123,7 @@ Download and install it now, or open the release page?`,
             libraryRef.current = items as LibraryItem[];
           }}
           onChange={(elements) => {
-            if (Date.now() < baselineUntil.current) {
-              return;
-            }
+            if (suppressChangeRef.current) return;
             const isDirty = getSceneVersion(elements) !== savedVersionRef.current;
             const current = docsRef.current.find((doc) => doc.id === activeIdRef.current);
             if (current && current.dirty !== isDirty) {
@@ -2072,8 +2228,8 @@ Download and install it now, or open the release page?`,
           onSelectFrame={handleSelectFrame}
           frames={frames}
           activeFrameIndex={activeFrameIndex >= 0 ? activeFrameIndex : 0}
-          speakerNotes={speakerNotes[currentFrame?.id] || ""}
-          onSpeakerNotesChange={(notes) => setSpeakerNotes((prev) => ({ ...prev, [currentFrame?.id]: notes }))}
+          speakerNotes={currentFrameNotes}
+          onSpeakerNotesChange={handleSpeakerNotesChange}
           isFullscreen={document.fullscreenElement !== null}
           onToggleFullscreen={handleToggleFullscreen}
         />
@@ -2117,6 +2273,8 @@ Download and install it now, or open the release page?`,
           api={api}
           onClose={handleTemplateGalleryClose}
           onNewBlank={handleNew}
+          onBeforeApply={prepareTemplateTab}
+          onApplied={markTemplateApplied}
         />
       ) : null}
       {pdfImportOpen ? (

@@ -45,9 +45,9 @@ import { pdfPageSize } from "./pdfPage";
 export { pdfPageSize };
 export type { PdfPage } from "./pdfPage";
 
-import { elementsInFrame } from "./frameElements";
+import { elementsInFrame, frameSpeakerNotes, sortFrames } from "./frameElements";
 
-export { elementsInFrame };
+export { elementsInFrame, frameSpeakerNotes };
 
 import {
   DOCX_CONTENT_HEIGHT_PX,
@@ -77,16 +77,15 @@ export async function createPdf(api: ExcalidrawImperativeAPI): Promise<Blob> {
   return doc.output("blob");
 }
 
-/** Get all frames from the scene, sorted by their position (top-left to bottom-right). */
+/**
+ * Get all frames from the scene in slide order. Frames reordered in the frame
+ * sidebar carry an explicit order in customData; legacy frames fall back to
+ * top-to-bottom, left-to-right geometry.
+ */
 function getFrames(api: ExcalidrawImperativeAPI): ExcalidrawFrameElement[] {
   const elements = api.getSceneElements() as unknown as ExcalidrawElement[];
   const frames = elements.filter((el): el is ExcalidrawFrameElement => el.type === "frame");
-  // Sort frames by Y then X for top-to-bottom, left-to-right order
-  return frames.sort((a, b) => {
-    const dy = a.y - b.y;
-    if (Math.abs(dy) > 10) return dy; // rows separated by ~10px
-    return a.x - b.x;
-  });
+  return sortFrames(frames as unknown as Array<{ x: number; y: number; customData?: Record<string, unknown> | null }>) as unknown as ExcalidrawFrameElement[];
 }
 
 /** Translate elements so that the given bounds' top-left becomes (0,0). */
@@ -309,22 +308,24 @@ export async function createPdfFromFrames(
     const title = frame.name?.trim() || `Page ${i + 1}`;
     doc.outline.add(null, title, { pageNumber: pageNum });
 
-    // Page number
+    // Page number: use the frame (slide) index, not the physical PDF page
+    // counter, which advances for inserted speaker-note pages.
     if (options.pageNumbers) {
       doc.setFontSize(8);
       doc.setTextColor(128);
-      doc.text(`${pageNum} / ${targetFrames.length}`, page.width - 15, page.height - 5, { align: "right" });
+      doc.text(`${i + 1} / ${targetFrames.length}`, page.width - 15, page.height - 5, { align: "right" });
     }
 
     // Speaker notes on their own page after the frame.
-    if (options.includeSpeakerNotes && frame.customData?.speakerNotes) {
+    const notes = frameSpeakerNotes(frame);
+    if (options.includeSpeakerNotes && notes.trim()) {
       doc.addPage();
       pageNum += 1;
       doc.setFontSize(12);
       doc.setTextColor(0);
       doc.text("Speaker Notes", 10, 15);
       doc.setFontSize(10);
-      const lines = doc.splitTextToSize(String(frame.customData.speakerNotes), page.width - 20);
+      const lines = doc.splitTextToSize(notes, page.width - 20);
       doc.text(lines, 10, 25);
     }
   }
@@ -423,8 +424,9 @@ export async function createPptxFromFrames(
     }
 
     // Speaker notes
-    if (options.includeSpeakerNotes && frame.customData?.speakerNotes) {
-      slide.addNotes(frame.customData.speakerNotes);
+    const notes = frameSpeakerNotes(frame);
+    if (options.includeSpeakerNotes && notes.trim()) {
+      slide.addNotes(notes);
     }
   }
 
@@ -514,8 +516,8 @@ export async function createDocxFromFrames(
     const bytes = await png.arrayBuffer();
 
     const name = frame?.name?.trim() || "";
-    const notes = options.includeSpeakerNotes
-      ? (frame?.customData?.speakerNotes as string | undefined)
+    const notes = options.includeSpeakerNotes && frame
+      ? frameSpeakerNotes(frame)
       : undefined;
 
     // Reserve heading space so the image stays on the same page.

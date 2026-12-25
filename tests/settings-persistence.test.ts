@@ -59,6 +59,18 @@ describe("settings persistence", () => {
     expect(loaded.ai.apiKey).toBe("sk-test");
   });
 
+  it("never mirrors the AI API key into localStorage", async () => {
+    const { DEFAULT_SETTINGS, saveSettings } = await import("../src/desktop/settings");
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      ai: { ...DEFAULT_SETTINGS.ai, enabled: true, apiKey: "sk-secret" },
+    });
+
+    const mirrored = legacy.get("ocawhiteboard.settings") ?? "";
+    expect(mirrored).not.toContain("sk-secret");
+    expect(JSON.parse(mirrored).ai.apiKey).toBe("");
+  });
+
   it("migrates old localStorage settings into the data directory", async () => {
     const { DEFAULT_SETTINGS, loadSettings } = await import("../src/desktop/settings");
     legacy.set(

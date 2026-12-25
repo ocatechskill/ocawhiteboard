@@ -66,6 +66,9 @@ export function VotingWidget({
   } | null>(null);
   const questionInputRef = useRef<HTMLInputElement>(null);
   const optionInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const newPollBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelNewRef = useRef<HTMLButtonElement>(null);
+  const wasConfirmingNew = useRef(false);
   const insertedTimerRef = useRef<number | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const { widgetRef, dragging, style, dragHandleProps } = useWidgetDrag<HTMLDivElement>("voting");
@@ -87,6 +90,16 @@ export function VotingWidget({
       if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
+
+  // Keep keyboard focus stable when the new-poll confirmation opens/closes.
+  useEffect(() => {
+    if (confirmingNew) {
+      cancelNewRef.current?.focus();
+    } else if (wasConfirmingNew.current) {
+      newPollBtnRef.current?.focus();
+    }
+    wasConfirmingNew.current = confirmingNew;
+  }, [confirmingNew]);
 
   // Focus the edit target after it renders.
   useEffect(() => {
@@ -157,6 +170,7 @@ export function VotingWidget({
 
     try {
       const { convertToExcalidrawElements } = await import("@excalidraw/excalidraw");
+      const dark = instance.getAppState().theme === "dark";
       const added = convertToExcalidrawElements([
         {
           type: "text",
@@ -165,7 +179,7 @@ export function VotingWidget({
           text,
           fontSize: 20,
           fontFamily: 2,
-          strokeColor: "#1e1e1e",
+          strokeColor: dark ? "#f4f4f5" : "#1e1e1e",
           textAlign: "left",
           verticalAlign: "top",
           lineHeight: 1.35,
@@ -187,6 +201,7 @@ export function VotingWidget({
   };
 
   const startNewPoll = () => {
+    setConfirmingNew(false);
     dispatch({ type: "newPoll", now: Date.now() });
     startEditing("question");
   };
@@ -274,7 +289,7 @@ export function VotingWidget({
                 onClick={() => dispatch({ type: "toggleResults" })}
                 title={state.showResults ? "Hide results" : "Show results"}
                 aria-label={state.showResults ? "Hide results" : "Show results"}
-                aria-pressed={!state.showResults}
+                aria-pressed={state.showResults}
               >
                 {state.showResults ? "👁" : "🙈"}
               </button>
@@ -409,6 +424,7 @@ export function VotingWidget({
           <span>Start a new poll? This clears the question, options and votes.</span>
           <div className="voting-new-confirm-actions">
             <button
+              ref={cancelNewRef}
               type="button"
               className="voting-new-cancel"
               onClick={() => setConfirmingNew(false)}
@@ -433,6 +449,7 @@ export function VotingWidget({
             </button>
           ) : (
             <button
+              ref={newPollBtnRef}
               type="button"
               className="voting-new-btn"
               onClick={() => setConfirmingNew(true)}

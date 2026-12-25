@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { AI_PROVIDERS, getModelsForProvider, getProviderPreset } from "../desktop/ai";
 import { AUTOSAVE_OPTIONS, type Settings } from "../desktop/settings";
 import type { ThemeChoice } from "../desktop/menu";
+import { useFocusTrap } from "./useFocusTrap";
 
 type Props = {
   settings: Settings;
@@ -20,6 +21,8 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
   const [testMessage, setTestMessage] = useState<string | null>(null);
   const [customModelVisible, setCustomModelOpen] = useState(false);
   const [customModelValue, setCustomModelValue] = useState("");
+  const sectionRef = useRef<HTMLElement>(null);
+  useFocusTrap(sectionRef);
 
   const preset = getProviderPreset(settings.ai.provider);
 
@@ -61,11 +64,20 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section
+        ref={sectionRef}
         className="dialog settings-panel"
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+          }
+        }}
       >
         <h2>Settings</h2>
 
@@ -135,13 +147,19 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
             onChange={(event) => {
               const next = event.target.value as typeof settings.ai.provider;
               const p = getProviderPreset(next);
+              // Switching provider resets endpoint/model to that provider's
+              // defaults instead of carrying over another service's values.
+              setCustomModelOpen(false);
+              setCustomModelValue("");
+              setTestStatus("idle");
+              setTestMessage(null);
               onChange({
                 ...settings,
                 ai: {
                   ...settings.ai,
                   provider: next,
-                  endpoint: settings.ai.endpoint || p.defaultEndpoint,
-                  model: settings.ai.model || p.defaultModel,
+                  endpoint: p.defaultEndpoint,
+                  model: p.defaultModel,
                 },
               });
             }}

@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import mermaid from "mermaid";
 import { generateDiagram } from "../desktop/ai";
 import { MermaidImportPanel } from "./MermaidImportPanel";
+import { sanitizeSvg } from "./safeSvg";
+import { copyText } from "./clipboard";
+import { useFocusTrap } from "./useFocusTrap";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { AISettings } from "../desktop/ai";
 
@@ -11,6 +14,8 @@ type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  /** Creation timestamp so the transcript keeps real send times. */
+  at: number;
   mermaidCode?: string;
   diagramElements?: Array<Record<string, unknown>>;
 };
@@ -63,7 +68,7 @@ export function AIDiagramChatPanel({
       mermaid.initialize({
         startOnLoad: false,
         theme: "default",
-        securityLevel: "loose",
+        securityLevel: "strict",
       });
       const renderId = `ocawbMermaid${Date.now()}-${Math.random()
         .toString(36)
@@ -93,10 +98,12 @@ export function AIDiagramChatPanel({
   const [status, setStatus] = useState<"idle" | "generating" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [inserted, setInserted] = useState(false);
-  const [requestsLeft, setRequestsLeft] = useState(6);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  useFocusTrap(sectionRef, !inline);
 
   // Render Mermaid preview as SVG from AI assistant messages (AI tab only)
   useEffect(() => {
@@ -116,13 +123,13 @@ export function AIDiagramChatPanel({
     mermaid.initialize({
       startOnLoad: false,
       theme: "default",
-      securityLevel: "loose",
+      securityLevel: "strict",
     });
     mermaid
       .render(renderId, lastAssistantMsg.mermaidCode)
       .then(({ svg }) => {
         if (cancelled || !previewRef.current) return;
-        previewRef.current.innerHTML = svg;
+        previewRef.current.innerHTML = sanitizeSvg(svg);
         const svgEl = previewRef.current.querySelector("svg");
         if (svgEl) {
           svgEl.style.width = "100%";
@@ -132,7 +139,11 @@ export function AIDiagramChatPanel({
       })
       .catch(() => {
         if (!cancelled && previewRef.current) {
-          previewRef.current.innerHTML = `<div style="padding:20px;color:#dc2626;">Unable to render diagram preview.</div>`;
+          const note = document.createElement("div");
+          note.style.padding = "20px";
+          note.style.color = "#dc2626";
+          note.textContent = "Unable to render diagram preview.";
+          previewRef.current.replaceChildren(note);
         }
       });
     return () => {
@@ -158,7 +169,12 @@ export function AIDiagramChatPanel({
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: prompt };
+    const userMsg: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: "user",
+      content: prompt,
+      at: Date.now(),
+    };
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
     setStatus("generating");
@@ -171,13 +187,13 @@ export function AIDiagramChatPanel({
         id: crypto.randomUUID(),
         role: "assistant",
         content: "Here's your diagram:",
+        at: Date.now(),
         mermaidCode: result.mermaidCode,
         diagramElements: result.elements,
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
       setStatus("idle");
-      setRequestsLeft((prev) => Math.max(0, prev - 1));
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setStatus("error");
@@ -224,16 +240,36 @@ export function AIDiagramChatPanel({
   };
 
   const handleNewChat = () => {
+    abortRef.current?.abort();
     setMessages([]);
     setInput("");
     setStatus("idle");
     setError(null);
     setInserted(false);
-    setRequestsLeft(6);
+    setCopiedId(null);
     if (previewRef.current) previewRef.current.innerHTML = "";
   };
 
-  const canGenerate = isConfigured && status !== "generating" && requestsLeft > 0;
+  const canGenerate = isConfigured && status !== "generating";
+
+  const handleCopyCode = async (message: ChatMessage) => {
+    if (!message.mermaidCode) return;
+    const ok = await copyText(message.mermaidCode);
+    if (!ok) return;
+    setCopiedId(message.id);
+    window.setTimeout(() => {
+      setCopiedId((current) => (current === message.id ? null : current));
+    }, 1800);
+  };
+
+  const handleViewAsMermaid = () => {
+    const lastAssistantMsg = [...messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && m.mermaidCode);
+    if (!lastAssistantMsg?.mermaidCode) return;
+    setCode(lastAssistantMsg.mermaidCode);
+    setTab("mermaid");
+  };
 
   const lastAssistantHasDiagram = messages.some(
     (m) => m.role === "assistant" && m.diagramElements,
@@ -243,11 +279,19 @@ export function AIDiagramChatPanel({
 
   const content = (
     <section
+      ref={sectionRef}
       className={`dialog ai-chat-panel ${inline ? "inline" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label={headerTitle}
       onMouseDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
     >
       <div className="ai-chat-header">
         <div className="ai-chat-tabs">
@@ -306,7 +350,7 @@ export function AIDiagramChatPanel({
                       {msg.role === "user" ? "You" : "AI Assistant"}
                     </span>
                     <span className="ai-chat-message-time">
-                      {new Date().toLocaleTimeString([], {
+                      {new Date(msg.at).toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
                       })}
@@ -321,8 +365,14 @@ export function AIDiagramChatPanel({
                         {msg.mermaidCode && (
                           <div className="ai-chat-mermaid-block">
                             <pre>{msg.mermaidCode}</pre>
-                            <button type="button" className="ai-chat-code-actions" title="Copy">
-                              <span>⋮</span>
+                            <button
+                              type="button"
+                              className="ai-chat-code-actions"
+                              title={copiedId === msg.id ? "Copied" : "Copy Mermaid code"}
+                              aria-label={copiedId === msg.id ? "Copied" : "Copy Mermaid code"}
+                              onClick={() => void handleCopyCode(msg)}
+                            >
+                              <span>{copiedId === msg.id ? "✓" : "⧉"}</span>
                             </button>
                           </div>
                         )}
@@ -385,16 +435,22 @@ export function AIDiagramChatPanel({
                     type="submit"
                     className="ai-chat-submit"
                     disabled={!input.trim() || status === "generating" || !canGenerate}
-                    title={requestsLeft <= 0 ? "No requests left today" : undefined}
+                    title={!canGenerate ? "Configure AI to generate diagrams" : "Generate"}
                   >
                     →
                   </button>
                 </div>
                 <div className="ai-chat-input-footer">
                   <span className="ai-chat-requests-left">
-                    {requestsLeft} requests left today
+                    AI output can be inaccurate — check the diagram before use.
                   </span>
-                  <span className="ai-chat-view-mermaid">View as Mermaid →</span>
+                  <button
+                    type="button"
+                    className="ai-chat-view-mermaid"
+                    onClick={handleViewAsMermaid}
+                  >
+                    View as Mermaid →
+                  </button>
                 </div>
               </form>
             )}

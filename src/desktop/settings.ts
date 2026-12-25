@@ -125,10 +125,18 @@ function readSettingsFile(): Promise<Settings | null> {
   })();
 }
 
-/** Save to localStorage as a browser fallback. */
+/**
+ * Save to localStorage as a browser fallback. The AI API key is deliberately
+ * excluded: localStorage is readable by any page script, so the key is kept
+ * only in the app data file (and read back from there on desktop).
+ */
 function writeLegacySettings(settings: Settings): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    const redacted: Settings = {
+      ...settings,
+      ai: { ...settings.ai, apiKey: "" },
+    };
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(redacted));
     localStorage.setItem(THEME_KEY, settings.theme);
   } catch {
     // Storage can be full or blocked. The panel still works for this session.

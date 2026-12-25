@@ -42,6 +42,8 @@ export function Tabs({
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef(new Map<string, HTMLDivElement>());
 
   useEffect(() => {
     if (renamingId && renameInputRef.current) {
@@ -52,7 +54,11 @@ export function Tabs({
 
   useEffect(() => {
     if (!menu) return;
-    const close = () => setMenu(null);
+    const close = (event: MouseEvent) => {
+      // Ignore presses inside the menu so menu item clicks can complete.
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setMenu(null);
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMenu(null);
     };
@@ -64,10 +70,72 @@ export function Tabs({
     };
   }, [menu]);
 
+  useEffect(() => {
+    if (!menu) return;
+    // Move focus into the menu so keyboard users can operate it.
+    const first = menuRef.current?.querySelector<HTMLButtonElement>(
+      '[role="menuitem"]:not(:disabled)',
+    );
+    first?.focus();
+  }, [menu]);
+
   const openMenu = (event: React.MouseEvent, tabId: string) => {
     event.preventDefault();
     event.stopPropagation();
     setMenu({ tabId, x: event.clientX, y: event.clientY });
+  };
+
+  const closeMenu = (restoreFocus = false) => {
+    const tabId = menu?.tabId;
+    setMenu(null);
+    if (restoreFocus && tabId) {
+      tabRefs.current.get(tabId)?.focus();
+    }
+  };
+
+  const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]:not(:disabled)',
+      ) ?? [],
+    );
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next = current;
+    switch (event.key) {
+      case "ArrowDown":
+        next = current < 0 ? 0 : (current + 1) % items.length;
+        break;
+      case "ArrowUp":
+        next = current <= 0 ? items.length - 1 : current - 1;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = items.length - 1;
+        break;
+      case "Escape":
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenu(true);
+        return;
+      case "Tab":
+        closeMenu();
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    items[next]?.focus();
+  };
+
+  const focusAndSelectTab = (index: number) => {
+    if (tabs.length === 0) return;
+    const target = tabs[(index + tabs.length) % tabs.length];
+    if (!target) return;
+    tabRefs.current.get(target.id)?.focus();
+    onSelect(target.id);
   };
 
   const menuTab = menu ? tabs.find((tab) => tab.id === menu.tabId) : undefined;
@@ -89,6 +157,10 @@ export function Tabs({
           return (
             <div
               key={tab.id}
+              ref={(node) => {
+                if (node) tabRefs.current.set(tab.id, node);
+                else tabRefs.current.delete(tab.id);
+              }}
               role="tab"
               aria-selected={isActive}
               tabIndex={isActive ? 0 : -1}
@@ -105,9 +177,37 @@ export function Tabs({
               onContextMenu={(event) => openMenu(event, tab.id)}
               onKeyDown={(event) => {
                 if (isRenaming) return;
+                if ((event.target as HTMLElement).closest(".tab-close")) return;
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
                   onSelect(tab.id);
+                  return;
+                }
+                if (event.key === "ArrowRight") {
+                  event.preventDefault();
+                  focusAndSelectTab(index + 1);
+                  return;
+                }
+                if (event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  focusAndSelectTab(index - 1);
+                  return;
+                }
+                if (event.key === "Home") {
+                  event.preventDefault();
+                  focusAndSelectTab(0);
+                  return;
+                }
+                if (event.key === "End") {
+                  event.preventDefault();
+                  focusAndSelectTab(tabs.length - 1);
+                  return;
+                }
+                if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setMenu({ tabId: tab.id, x: rect.left, y: rect.bottom });
                 }
               }}
               onAuxClick={(event) => {
@@ -186,10 +286,13 @@ export function Tabs({
 
       {menu && menuTab ? (
         <div
+          ref={menuRef}
           className="tab-menu"
           role="menu"
+          aria-label="Tab actions"
           style={{ left: menu.x, top: menu.y }}
           onMouseDown={(event) => event.stopPropagation()}
+          onKeyDown={onMenuKeyDown}
         >
           <button
             type="button"

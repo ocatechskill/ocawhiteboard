@@ -72,6 +72,29 @@ export function parseShortcut(value: string): ParsedShortcut | null {
   return { ctrl, shift, alt, meta, key };
 }
 
+const KEY_LABELS: Record<string, string> = {
+  arrowdown: "ArrowDown",
+  arrowleft: "ArrowLeft",
+  arrowright: "ArrowRight",
+  arrowup: "ArrowUp",
+  backspace: "Backspace",
+  delete: "Delete",
+  end: "End",
+  enter: "Enter",
+  escape: "Escape",
+  home: "Home",
+  insert: "Insert",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+  space: "Space",
+  tab: "Tab",
+};
+
+function displayKey(key: string): string {
+  const lower = key.toLowerCase();
+  return KEY_LABELS[lower] ?? lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
 /** Format a ParsedShortcut back into a display string. */
 export function formatShortcut(parsed: ParsedShortcut): string {
   const parts: string[] = [];
@@ -79,7 +102,7 @@ export function formatShortcut(parsed: ParsedShortcut): string {
   if (parsed.shift) parts.push("Shift");
   if (parsed.alt) parts.push("Alt");
   if (parsed.meta) parts.push("Meta");
-  parts.push(parsed.key.charAt(0).toUpperCase() + parsed.key.slice(1));
+  parts.push(displayKey(parsed.key));
   return parts.join("+");
 }
 
@@ -107,14 +130,24 @@ export function shortcutMatches(shortcut: string | undefined, event: KeyboardEve
 export function eventToShortcut(event: KeyboardEvent): string | null {
   const key = event.key.toLowerCase();
   // Ignore modifier-only events.
-  if (key === "control" || key === "shift" || key === "alt" || key === "meta") return null;
-  // Ignore printable keys without a modifier (avoid capturing ordinary typing).
-  if (!event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) return null;
+  if (
+    key === "control" ||
+    key === "shift" ||
+    key === "alt" ||
+    key === "meta" ||
+    key === "os"
+  ) {
+    return null;
+  }
+  const hasModifier = event.ctrlKey || event.shiftKey || event.altKey || event.metaKey;
+  // Ignore printable keys without a modifier (avoid capturing ordinary typing),
+  // but allow unmodified non-printable keys such as F2, Delete or arrows.
+  if (!hasModifier && key.length === 1) return null;
 
   const parts: string[] = [];
   if (event.ctrlKey || event.metaKey) parts.push("Ctrl");
   if (event.shiftKey) parts.push("Shift");
   if (event.altKey) parts.push("Alt");
-  parts.push(key.charAt(0).toUpperCase() + key.slice(1));
+  parts.push(displayKey(key));
   return parts.join("+");
 }

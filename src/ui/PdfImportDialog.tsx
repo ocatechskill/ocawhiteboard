@@ -9,6 +9,7 @@ import {
   pickPdfFile,
   type PdfPageImage,
 } from "../desktop/pdf";
+import { useFocusTrap } from "./useFocusTrap";
 
 export type PdfImportResult = {
   pages: PdfPageImage[];
@@ -37,6 +38,8 @@ export function PdfImportDialog({ onImport, onClose, initialFile }: Props) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  useFocusTrap(dialogRef);
 
   // Inspect a newly picked (or dropped) file.
   useEffect(() => {
@@ -156,10 +159,12 @@ export function PdfImportDialog({ onImport, onClose, initialFile }: Props) {
   return (
     <div className="dialog-backdrop" role="presentation">
       <section
+        ref={dialogRef}
         className="dialog pdf-import-dialog"
         role="dialog"
         aria-modal="true"
         aria-label="Insert PDF"
+        tabIndex={-1}
       >
         <h2>Insert PDF</h2>
 

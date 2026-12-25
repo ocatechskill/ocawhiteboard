@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   eventToShortcut,
   formatShortcut,
   parseShortcut,
   SHORTCUT_ACTIONS,
 } from "../desktop/shortcuts";
+import { useFocusTrap } from "./useFocusTrap";
 
 type Props = {
   shortcuts: Record<string, string>;
@@ -21,7 +22,10 @@ export function ShortcutEditorPanel({
     ...shortcuts,
   }));
   const [recordingId, setRecordingId] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
+  // A rejected capture: the row being edited and the action already using the key.
+  const [conflict, setConflict] = useState<{ rowId: string; actionId: string } | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  useFocusTrap(panelRef);
 
   // Close on Escape.
   useEffect(() => {
@@ -30,6 +34,7 @@ export function ShortcutEditorPanel({
         event.preventDefault();
         if (recordingId) {
           setRecordingId(null);
+          setConflict(null);
         } else {
           onClose();
         }
@@ -52,12 +57,13 @@ export function ShortcutEditorPanel({
       const conflicting = SHORTCUT_ACTIONS.find(
         (a) => a.id !== recordingId && (bindings[a.id] ?? a.default) === next,
       );
-      setConflict(conflicting ? conflicting.id : null);
-
-      if (!conflicting) {
-        setBindings((prev) => ({ ...prev, [recordingId]: next }));
-        setRecordingId(null);
+      if (conflicting) {
+        setConflict({ rowId: recordingId, actionId: conflicting.id });
+        return;
       }
+      setConflict(null);
+      setBindings((prev) => ({ ...prev, [recordingId]: next }));
+      setRecordingId(null);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
@@ -79,15 +85,18 @@ export function ShortcutEditorPanel({
     onClose();
   };
 
-  const isConflict = (id: string): boolean => conflict === id;
+  const isConflictRow = (id: string): boolean => conflict?.rowId === id;
+  const isConflictingBinding = (id: string): boolean => conflict?.actionId === id;
 
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section
+        ref={panelRef}
         className="dialog shortcut-editor-panel"
         role="dialog"
         aria-modal="true"
         aria-label="Shortcut editor"
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <h2>Shortcut editor</h2>
@@ -103,15 +112,17 @@ export function ShortcutEditorPanel({
             return (
               <li
                 key={action.id}
-                className={`shortcut-entry${isConflict(action.id) ? " conflict" : ""}${
-                  isRecording ? " recording" : ""
-                }`}
+                className={`shortcut-entry${
+                  isConflictRow(action.id) || isConflictingBinding(action.id)
+                    ? " conflict"
+                    : ""
+                }${isRecording ? " recording" : ""}`}
               >
                 <span className="shortcut-label">{action.label}</span>
                 <button
                   type="button"
                   className={`shortcut-button${isRecording ? " recording" : ""}${
-                    isConflict(action.id) ? " conflict" : ""
+                    isConflictRow(action.id) ? " conflict" : ""
                   }`}
                   onClick={() => startRecording(action.id)}
                   onKeyDown={(event) => {
@@ -133,11 +144,11 @@ export function ShortcutEditorPanel({
                     </>
                   )}
                 </button>
-                {isConflict(action.id) && (
-                  <span className="shortcut-conflict">
-                    Already used by {findActionLabel(conflict!)}
+                {isConflictRow(action.id) && conflict ? (
+                  <span className="shortcut-conflict" role="alert">
+                    Already used by {findActionLabel(conflict.actionId)}
                   </span>
-                )}
+                ) : null}
               </li>
             );
           })}

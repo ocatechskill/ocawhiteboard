@@ -30,6 +30,7 @@ interface NeutralinoApi {
     writeFile(path: string, data: string): Promise<void>;
     writeBinaryFile(path: string, data: ArrayBuffer): Promise<void>;
     createDirectory(path: string): Promise<void>;
+    move(source: string, destination: string): Promise<void>;
     remove(path: string): Promise<void>;
     getStats(path: string): Promise<{ size: number; isFile: boolean; isDirectory: boolean }>;
   };

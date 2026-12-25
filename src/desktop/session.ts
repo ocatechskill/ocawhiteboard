@@ -31,6 +31,8 @@ export type SessionTab = {
   name: string;
   /** Serialized .owb scene, or null for a blank tab. */
   snapshot: string | null;
+  /** Whether the tab had unsaved edits when the session was written. */
+  dirty: boolean;
 };
 
 export type SessionRecord = {
@@ -204,6 +206,9 @@ export function normalizeSession(value: unknown): SessionRecord | null {
       path: typeof entry.path === "string" ? entry.path : null,
       name: entry.name,
       snapshot: typeof entry.snapshot === "string" ? entry.snapshot : null,
+      // Older session files did not record dirty state; assume dirty so
+      // potentially unsaved work is never silently treated as saved.
+      dirty: typeof entry.dirty === "boolean" ? entry.dirty : true,
     });
   }
   if (tabs.length === 0) return null;

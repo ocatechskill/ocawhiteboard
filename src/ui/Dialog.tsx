@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useFocusTrap } from "./useFocusTrap";
 
 export type DialogAction = {
   id: string;
@@ -20,6 +21,8 @@ type Props = {
 
 export function Dialog({ request, onClose }: Props) {
   const primaryRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
 
   useEffect(() => {
     primaryRef.current?.focus();
@@ -38,7 +41,14 @@ export function Dialog({ request, onClose }: Props) {
 
   return (
     <div className="dialog-backdrop" role="presentation">
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={request.title}>
+      <div
+        ref={dialogRef}
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={request.title}
+        tabIndex={-1}
+      >
         <h2>{request.title}</h2>
         <p>{request.body}</p>
         <div className="dialog-actions">

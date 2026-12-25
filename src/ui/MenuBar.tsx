@@ -59,8 +59,23 @@ export function MenuBar({ menu, onSelect }: Props) {
     if (focus) focusItem(index, "first");
   };
 
+  const focusRootButton = (index: number) => {
+    const buttons = barRef.current?.querySelectorAll<HTMLButtonElement>(".menu-title");
+    if (!buttons || buttons.length === 0) return;
+    const clamped = ((index % buttons.length) + buttons.length) % buttons.length;
+    buttons[clamped]?.focus();
+  };
+
   const stepRoot = (delta: number) => {
-    if (openIndex === null) return;
+    if (openIndex === null) {
+      // Closed menubar: Left/Right move focus between the top-level buttons.
+      const buttons = Array.from(
+        barRef.current?.querySelectorAll<HTMLButtonElement>(".menu-title") ?? [],
+      );
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (at >= 0) focusRootButton(at + delta);
+      return;
+    }
     const next = (openIndex + delta + menu.length) % menu.length;
     openRoot(next, true);
   };
@@ -152,11 +167,12 @@ export function MenuBar({ menu, onSelect }: Props) {
         >
           <button
             type="button"
-            role="menuitem"
+            role={item.isChecked === undefined ? "menuitem" : "menuitemcheckbox"}
             className={`menu-item${hasSubmenu && submenu === key ? " open" : ""}`}
             disabled={item.isDisabled}
             tabIndex={-1}
             aria-haspopup={hasSubmenu ? "menu" : undefined}
+            aria-expanded={hasSubmenu ? submenu === key : undefined}
             aria-checked={item.isChecked === undefined ? undefined : item.isChecked}
             onKeyDown={(event) => onItemKeyDown(event, item)}
             onClick={() => activate(item)}
@@ -185,7 +201,7 @@ export function MenuBar({ menu, onSelect }: Props) {
             type="button"
             role="menuitem"
             className="menu-title"
-            aria-haspopup="true"
+            aria-haspopup="menu"
             aria-expanded={openIndex === index}
             // Open on pointer down: the title bar is the window drag region, so
             // a click can be lost when the window takes focus. See TitleBar.

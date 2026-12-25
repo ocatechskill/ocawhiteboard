@@ -5,10 +5,10 @@ import { execSync } from "node:child_process";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-// Ensure the NSIS builder plugin is installed.
-try {
-  require.resolve("@neutralinojs-contrib/builder");
-} catch {
+// Ensure the NSIS builder plugin is installed. (This is an ES module, so
+// check the package on disk instead of using CommonJS require.resolve.)
+const builderPackage = resolve(root, "node_modules/@neutralinojs-contrib/builder/package.json");
+if (!existsSync(builderPackage)) {
   console.log("Installing @neutralinojs-contrib/builder...");
   execSync("npm install @neutralinojs-contrib/builder --save-dev", { stdio: "inherit" });
 }
@@ -30,7 +30,7 @@ let target = candidates.find((p) => existsSync(p));
 if (!target) {
   // Try installing the contrib package and look again.
   console.log("Template not found; installing package and retrying...");
-  execSync("npm install @neutralinojs-contrib/builder", { stdio: "inherit" });
+  execSync("npm install @neutralinojs-contrib/builder --save-dev", { stdio: "inherit" });
   const newCandidates = [
     "node_modules/@neutralinojs/neu/node_modules/@neutralinojs-contrib/builder/templates/nsis/installer.nsi",
     "node_modules/@neutralinojs-contrib/builder/templates/nsis/installer.nsi",

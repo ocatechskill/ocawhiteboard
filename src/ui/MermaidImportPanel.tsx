@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { mermaidToExcalidraw } from "../desktop/mermaid";
 import { normalizeAIElements } from "../desktop/ai";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { sanitizeSvg } from "./safeSvg";
+import { useFocusTrap } from "./useFocusTrap";
 
 type TabState = "idle" | "converting" | "done" | "error";
 
@@ -31,9 +33,29 @@ export function MermaidImportPanel({
   const [status, setStatus] = useState<TabState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [elements, setElements] = useState<Array<Record<string, unknown>>>([]);
+  const panelRef = useRef<HTMLElement>(null);
+  // When embedded in the unified diagram window the parent owns the focus
+  // trap and Escape handling; standalone usage manages both here.
+  useFocusTrap(panelRef, !inline);
+
+  useEffect(() => {
+    if (inline) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [inline, onClose]);
 
   // Live preview: when parent passes preview state, just show it and wait for Convert
   const showLivePreview = !!preview && !!code && status === "idle";
+  const safePreviewSvg = useMemo(
+    () => (preview?.svg ? sanitizeSvg(preview.svg) : ""),
+    [preview?.svg],
+  );
 
   const handleCodeChange = (val: string) => {
     setMermaidText(val);
@@ -83,10 +105,11 @@ export function MermaidImportPanel({
 
   const content = (
     <section
+      ref={panelRef}
       className={`dialog mermaid-panel ${inline ? "inline" : ""}`}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Mermaid to ocawhiteboard"
+      {...(inline
+        ? { role: "region" as const, "aria-label": "Mermaid to ocawhiteboard" }
+        : { role: "dialog" as const, "aria-modal": true, "aria-label": "Mermaid to ocawhiteboard" })}
       onMouseDown={(event) => event.stopPropagation()}
     >
       {!inline && <h2>Mermaid to ocawhiteboard</h2>}
@@ -112,7 +135,7 @@ export function MermaidImportPanel({
           <p>Live preview:</p>
           <div
             dangerouslySetInnerHTML={{
-              __html: preview?.svg ?? "",
+              __html: safePreviewSvg,
             }}
           />
           {preview?.error && (

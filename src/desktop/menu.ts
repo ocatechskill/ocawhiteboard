@@ -1,4 +1,5 @@
 import type { RecentEntry } from "./session";
+import { DEFAULT_SHORTCUTS } from "./shortcuts";
 
 export type ThemeChoice = "system" | "light" | "dark";
 
@@ -58,7 +59,15 @@ export type MenuItem = {
 export type MenuContext = {
   theme: ThemeChoice;
   recent: RecentEntry[];
+  /** Live user-configured shortcuts keyed by action id. */
+  shortcuts?: Record<string, string>;
 };
+
+/** Resolve the shortcut label shown in menus from the user's live settings. */
+function shortcutLabel(context: MenuContext, actionId: string): string | undefined {
+  const value = context.shortcuts?.[actionId] ?? DEFAULT_SHORTCUTS[actionId];
+  return value || undefined;
+}
 
 function recentMenuItems(recent: RecentEntry[]): MenuItem[] {
   if (recent.length === 0) {
@@ -77,12 +86,12 @@ export function buildMenu(context: MenuContext): MenuItem[] {
       id: "file",
       text: "File",
       menuItems: [
-        { id: "new", text: "New", shortcut: "Ctrl+N" },
-        { id: "open", text: "Open...", shortcut: "Ctrl+O" },
+        { id: "new", text: "New", shortcut: shortcutLabel(context, "new") },
+        { id: "open", text: "Open...", shortcut: shortcutLabel(context, "open") },
         { id: "recent", text: "Open Recent", menuItems: recentMenuItems(context.recent) },
         { text: "-" },
-        { id: "save", text: "Save", shortcut: "Ctrl+S" },
-        { id: "save-as", text: "Save As...", shortcut: "Ctrl+Shift+S" },
+        { id: "save", text: "Save", shortcut: shortcutLabel(context, "save") },
+        { id: "save-as", text: "Save As...", shortcut: shortcutLabel(context, "save-as") },
         { text: "-" },
         {
           id: "import",
@@ -107,7 +116,7 @@ export function buildMenu(context: MenuContext): MenuItem[] {
             { id: "export-pptx-frames", text: "Export Frames as PPTX..." },
             { text: "-" },
             { id: "library-export", text: "Export Library..." },
-            { id: "copy-image", text: "Copy as Image", shortcut: "Ctrl+Shift+C" },
+            { id: "copy-image", text: "Copy as Image", shortcut: shortcutLabel(context, "copy-image") },
           ],
         },
         { text: "-" },
@@ -120,18 +129,18 @@ export function buildMenu(context: MenuContext): MenuItem[] {
       id: "tabs",
       text: "Tabs",
       menuItems: [
-        { id: "rename-tab", text: "Rename Tab...", shortcut: "F2" },
+        { id: "rename-tab", text: "Rename Tab...", shortcut: shortcutLabel(context, "rename-tab") },
         { text: "-" },
         { id: "close-other", text: "Close Other Tabs" },
         { id: "close-all", text: "Close All Tabs" },
-        { id: "reopen-tab", text: "Reopen Closed Tab", shortcut: "Ctrl+Shift+T" },
+        { id: "reopen-tab", text: "Reopen Closed Tab", shortcut: shortcutLabel(context, "reopen-tab") },
       ],
     },
     {
       id: "view",
       text: "View",
       menuItems: [
-        { id: "commands", text: "Command Palette...", shortcut: "Ctrl+Shift+P" },
+        { id: "commands", text: "Command Palette...", shortcut: shortcutLabel(context, "commands") },
         { text: "-" },
         {
           id: "theme",
@@ -143,8 +152,8 @@ export function buildMenu(context: MenuContext): MenuItem[] {
           ],
         },
         { text: "-" },
-        { id: "presentation-mode", text: "Presentation Mode", shortcut: "F5" },
-        { id: "frame-thumbnails", text: "Frame Thumbnails", shortcut: "F6" },
+        { id: "presentation-mode", text: "Presentation Mode", shortcut: shortcutLabel(context, "presentation-mode") },
+        { id: "frame-thumbnails", text: "Frame Thumbnails", shortcut: shortcutLabel(context, "frame-thumbnails") },
         { id: "toggle-frame-thumbnails", text: "Toggle Frame Thumbnails" },
       ],
     },
@@ -152,10 +161,10 @@ export function buildMenu(context: MenuContext): MenuItem[] {
       id: "tools",
       text: "Tools",
       menuItems: [
-        { id: "timer", text: "Timer", shortcut: "F7" },
-        { id: "voting", text: "Voting / Polling", shortcut: "F8" },
-        { id: "code-block", text: "Code Block", shortcut: "F9" },
-        { id: "template-gallery", text: "Template Gallery", shortcut: "F10" },
+        { id: "timer", text: "Timer", shortcut: shortcutLabel(context, "timer") },
+        { id: "voting", text: "Voting / Polling", shortcut: shortcutLabel(context, "voting") },
+        { id: "code-block", text: "Code Block", shortcut: shortcutLabel(context, "code-block") },
+        { id: "template-gallery", text: "Template Gallery", shortcut: shortcutLabel(context, "template-gallery") },
         { text: "-" },
         { id: "mermaid-import", text: "Mermaid to ocawhiteboard" },
         { id: "ai-diagram", text: "Text To Diagram" },

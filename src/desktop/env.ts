@@ -27,11 +27,12 @@ export async function openExternal(url: string): Promise<void> {
     return;
   }
   try {
+    // Desktop: the OS browser is the primary opener. Only fall back to
+    // window.open when the native call fails, otherwise links open twice.
     await nl().os.open(url);
   } catch {
-    /* ignored */
+    window.open(url, "_blank", "noopener");
   }
-  window.open(url, "_blank", "noopener");
 }
 
 /** Get the app version from Neutralino runtime config. */

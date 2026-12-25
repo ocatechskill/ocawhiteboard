@@ -1,10 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { fileNameOf, parseScene, sceneFileText, withExtension } from "../src/desktop/files";
-import { elementsInFrame } from "../src/desktop/frameElements";
+import {
+  FRAME_ORDER_KEY,
+  applyFrameOrder,
+  compareFrames,
+  deleteFrameElements,
+  duplicateFrameElements,
+  elementsInFrame,
+  frameOrderOf,
+  frameSpeakerNotes,
+  sortFrames,
+  updateFrame,
+} from "../src/desktop/frameElements";
 import { libraryFile, parseLibrary } from "../src/desktop/library";
 import { buildMenu } from "../src/desktop/menu";
 import { normalizeRecovery, normalizeSession } from "../src/desktop/session";
-import { compareVersions, normalizeDigest, parseRelease, sha256Hex } from "../src/desktop/update";
+import {
+  compareVersions,
+  detectPlatform,
+  downloadAndStartUpdate,
+  normalizeDigest,
+  parseRelease,
+  sha256Hex,
+} from "../src/desktop/update";
 import { filterPaletteItems } from "../src/ui/CommandPalette";
 import { pdfPageSize } from "../src/desktop/pdfPage";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../src/desktop/settings";
@@ -85,6 +103,17 @@ describe("menu", () => {
     expect(help?.menuItems?.some((item) => item.id === "check-updates")).toBe(true);
     expect(themeMenu?.menuItems?.find((item) => item.id === "theme-dark")?.isChecked).toBe(true);
     expect(themeMenu?.menuItems?.find((item) => item.id === "theme-light")?.isChecked).toBe(false);
+  });
+
+  it("uses live shortcut settings for menu labels", () => {
+    const menu = buildMenu({
+      theme: "system",
+      recent: [],
+      shortcuts: { new: "Ctrl+Alt+N", "save-as": "F6" },
+    });
+    const file = menu.find((item) => item.id === "file");
+    expect(file?.menuItems?.find((item) => item.id === "new")?.shortcut).toBe("Ctrl+Alt+N");
+    expect(file?.menuItems?.find((item) => item.id === "save-as")?.shortcut).toBe("F6");
   });
 
   it("groups exports and imports into submenus", () => {
@@ -170,6 +199,134 @@ describe("frame element filtering", () => {
   });
 });
 
+describe("frame operations", () => {
+  const frame = (
+    id: string,
+    x: number,
+    y: number,
+    order?: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id,
+    type: "frame",
+    x,
+    y,
+    width: 200,
+    height: 120,
+    version: 1,
+    ...(order !== undefined ? { customData: { [FRAME_ORDER_KEY]: order } } : {}),
+    ...extra,
+  });
+
+  it("sorts explicit frame order and falls back to geometry", () => {
+    const ordered = sortFrames([
+      frame("third", 0, 0, 2),
+      frame("legacy-b", 0, 500),
+      frame("first", 0, 900, 0),
+      frame("legacy-a", 300, 400),
+      frame("second", 0, 600, 1),
+    ]);
+    expect(ordered.map((f) => f.id)).toEqual([
+      "first",
+      "second",
+      "third",
+      "legacy-a",
+      "legacy-b",
+    ]);
+    expect(frameOrderOf(frame("x", 0, 0, 4))).toBe(4);
+    expect(frameOrderOf(frame("x", 0, 0))).toBeNull();
+    expect(compareFrames(frame("a", 0, 0, 0), frame("b", 0, 0, 1))).toBeLessThan(0);
+  });
+
+  it("writes slide order onto frame elements only", () => {
+    const text = { id: "t1", type: "text", x: 0, y: 0, frameId: "f2" };
+    const out = applyFrameOrder(
+      [frame("f1", 0, 0, 0), frame("f2", 100, 0, 1), text],
+      ["f2", "f1"],
+    );
+    expect(frameOrderOf(out[0])).toBe(1);
+    expect(frameOrderOf(out[1])).toBe(0);
+    expect(out[0].version).toBe(2);
+    expect(out[2]).toBe(text);
+  });
+
+  it("deletes a frame together with its children", () => {
+    const elements = [
+      frame("f1", 0, 0),
+      { id: "t1", type: "text", x: 0, y: 0, frameId: "f1" },
+      { id: "t2", type: "text", x: 0, y: 0, frameId: "f2" },
+      frame("f2", 300, 0),
+    ];
+    expect(deleteFrameElements(elements, "f1").map((el) => el.id)).toEqual(["t2", "f2"]);
+  });
+
+  it("duplicates a frame with remapped children and fresh ids", () => {
+    let next = 0;
+    const elements = [
+      frame("f1", 0, 0, undefined, { name: "Slide 1", customData: { note: "keep" } }),
+      {
+        id: "t1",
+        type: "text",
+        x: 10,
+        y: 10,
+        frameId: "f1",
+        containerId: "f1",
+        groupIds: ["g1"],
+        boundElements: [{ id: "a1", type: "arrow" }],
+        version: 2,
+      },
+      {
+        id: "a1",
+        type: "arrow",
+        x: 20,
+        y: 20,
+        frameId: "f1",
+        groupIds: ["g1"],
+        startBinding: { elementId: "t1" },
+        version: 2,
+      },
+    ];
+    const out = duplicateFrameElements(elements, "f1", "f2", () => `new-${++next}`, 50);
+    expect(out).toHaveLength(6);
+    const frameCopy = out.find((el) => el.id === "f2")!;
+    expect(frameCopy.x).toBe(50);
+    expect(frameCopy.y).toBe(50);
+    expect(frameCopy.name).toBe("Slide 1 (copy)");
+    expect(frameCopy.version).toBe(2);
+    const childCopies = out.filter((el) => el.frameId === "f2");
+    expect(childCopies).toHaveLength(2);
+    const textCopy = childCopies.find((el) => el.type === "text")!;
+    const arrowCopy = childCopies.find((el) => el.type === "arrow")!;
+    expect(textCopy.id).toMatch(/^new-/);
+    expect(arrowCopy.id).toMatch(/^new-/);
+    expect(textCopy.id).not.toBe(arrowCopy.id);
+    expect(textCopy.containerId).toBe("f2");
+    expect(textCopy.boundElements?.[0].id).toBe(arrowCopy.id);
+    expect(arrowCopy.startBinding?.elementId).toBe(textCopy.id);
+    expect(textCopy.groupIds?.[0]).not.toBe("g1");
+    expect(textCopy.groupIds?.[0]).toBe(arrowCopy.groupIds?.[0]);
+    // Originals are untouched.
+    expect(elements[0].name).toBe("Slide 1");
+    expect(elements[1].frameId).toBe("f1");
+  });
+
+  it("renames and stores speaker notes while bumping the version", () => {
+    const original = frame("f1", 0, 0, undefined, { customData: { keep: true }, version: 3 });
+    const [updated] = updateFrame([original], "f1", {
+      name: "Intro",
+      speakerNotes: "Welcome everyone",
+    });
+    expect(updated.name).toBe("Intro");
+    expect(updated.version).toBe(4);
+    expect(updated.customData?.keep).toBe(true);
+    expect(frameSpeakerNotes(updated)).toBe("Welcome everyone");
+    expect(frameSpeakerNotes(original)).toBe("");
+    const [renamed] = updateFrame([updated], "f1", { name: "Opening" });
+    expect(frameSpeakerNotes(renamed)).toBe("Welcome everyone");
+    expect(renamed.name).toBe("Opening");
+  });
+});
+
 describe("recovery", () => {
   it("reads the old single drawing record", () => {
     const record = normalizeRecovery({ path: "a.owb", name: "a.owb", savedAt: 5, scene });
@@ -245,6 +402,79 @@ describe("updates", () => {
       downloadUrl: "https://example.com/setup.exe",
       digest: hex,
     });
+  });
+
+  it("does not offer a download without a valid digest", () => {
+    const result = parseRelease(
+      {
+        tag_name: "v0.2.0",
+        html_url: "https://example.com",
+        assets: [
+          {
+            name: "ocawhiteboard-setup.exe",
+            browser_download_url: "https://example.com/setup.exe",
+          },
+          {
+            name: "ocawhiteboard-setup.exe",
+            browser_download_url: "https://example.com/other.exe",
+            digest: "sha256:not-hex",
+          },
+        ],
+      },
+      "0.1.0",
+    );
+    expect(result).toEqual({
+      status: "update",
+      version: "0.2.0",
+      url: "https://example.com",
+      downloadUrl: undefined,
+    });
+  });
+
+  it("only auto-installs Windows installers on Windows", () => {
+    const hex = "c".repeat(64);
+    const release = {
+      tag_name: "v0.2.0",
+      html_url: "https://example.com",
+      assets: [
+        {
+          name: "ocawhiteboard-setup.exe",
+          browser_download_url: "https://example.com/setup.exe",
+          digest: `sha256:${hex}`,
+        },
+      ],
+    };
+    expect(parseRelease(release, "0.1.0", "windows").downloadUrl).toBe(
+      "https://example.com/setup.exe",
+    );
+    expect(parseRelease(release, "0.1.0", "linux").downloadUrl).toBeUndefined();
+    expect(parseRelease(release, "0.1.0", "other").downloadUrl).toBeUndefined();
+    expect(parseRelease({ ...release, assets: [] }, "0.1.0", "windows").downloadUrl).toBeUndefined();
+  });
+
+  it("fails closed when an update lacks a download URL or digest", async () => {
+    const base = {
+      status: "update" as const,
+      version: "0.2.0",
+      url: "https://example.com",
+    };
+    expect(await downloadAndStartUpdate(base, () => {})).toEqual({
+      status: "failed",
+      reason: "no-download",
+    });
+    expect(
+      await downloadAndStartUpdate(
+        { ...base, downloadUrl: "https://example.com/setup.exe" },
+        () => {},
+      ),
+    ).toEqual({ status: "failed", reason: "checksum" });
+  });
+
+  it("detects the updater platform from the user agent", () => {
+    expect(detectPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("windows");
+    expect(detectPlatform("Mozilla/5.0 (X11; Linux x86_64)")).toBe("linux");
+    expect(detectPlatform("Mozilla/5.0 (Linux; Android 14)")).toBe("other");
+    expect(detectPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)")).toBe("other");
   });
 
   it("normalizes a valid SHA-256 digest", () => {
@@ -336,6 +566,17 @@ describe("session", () => {
   it("fills a missing snapshot with null", () => {
     const record = normalizeSession({ tabs: [{ name: "a.owb" }] });
     expect(record?.tabs[0].snapshot).toBeNull();
+  });
+
+  it("preserves dirty state and defaults legacy tabs to dirty", () => {
+    const record = normalizeSession({
+      tabs: [
+        { name: "clean.owb", dirty: false },
+        { name: "dirty.owb", dirty: true },
+        { name: "legacy.owb" },
+      ],
+    });
+    expect(record?.tabs.map((tab) => tab.dirty)).toEqual([false, true, true]);
   });
 });
 
@@ -467,6 +708,14 @@ describe("shortcuts", () => {
     expect(eventToShortcut(ctrlN as KeyboardEvent)).toBe("Ctrl+N");
     expect(eventToShortcut(ctrlShiftS as KeyboardEvent)).toBe("Ctrl+Shift+S");
     expect(eventToShortcut(plainN as KeyboardEvent)).toBeNull();
+    const key = (k: string) =>
+      eventToShortcut({ key: k, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false } as KeyboardEvent);
+    expect(key("F2")).toBe("F2");
+    expect(key("Delete")).toBe("Delete");
+    expect(key("ArrowDown")).toBe("ArrowDown");
+    expect(key("Control")).toBeNull();
+    expect(key("Shift")).toBeNull();
+    expect(key("a")).toBeNull();
   });
 
   it("exposes default actions and shortcuts", () => {

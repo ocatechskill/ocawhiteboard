@@ -168,6 +168,15 @@ export function TimerWidget({ onClose, initialDuration = 600 }: Props) {
         tag === "TEXTAREA" ||
         tag === "SELECT";
       if (editable) return;
+      // Do not hijack keys while a modal dialog or another floating panel
+      // owns the interaction.
+      if (
+        document.querySelector(
+          ".dialog-backdrop, [role='dialog'][aria-modal='true'], .voting-widget, .code-block-widget, .presentation-overlay",
+        )
+      ) {
+        return;
+      }
 
       if (e.key === "Escape") {
         e.preventDefault();

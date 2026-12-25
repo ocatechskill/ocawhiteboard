@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RecentEntry } from "../desktop/session";
 import { thumbnailUrl } from "../desktop/thumbs";
+import { useFocusTrap } from "./useFocusTrap";
 
 type Props = {
   entries: RecentEntry[];
@@ -13,6 +14,8 @@ type Thumbs = Record<string, string | null>;
 
 export function RecentPanel({ entries, onOpen, onRemove, onClose }: Props) {
   const [thumbs, setThumbs] = useState<Thumbs>({});
+  const panelRef = useRef<HTMLElement>(null);
+  useFocusTrap(panelRef);
 
   useEffect(() => {
     let live = true;
@@ -42,10 +45,12 @@ export function RecentPanel({ entries, onOpen, onRemove, onClose }: Props) {
   return (
     <div className="recents-backdrop" role="presentation" onMouseDown={onClose}>
       <section
+        ref={panelRef}
         className="recents"
         role="dialog"
         aria-modal="true"
         aria-label="Recent drawings"
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header>

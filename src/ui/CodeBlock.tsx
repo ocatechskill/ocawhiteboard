@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { highlightCode } from "../desktop/codeHighlight";
+import { copyText } from "./clipboard";
+import { useFocusTrap } from "./useFocusTrap";
 
 type Props = {
   api?: () => ExcalidrawImperativeAPI;
@@ -42,12 +44,40 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
   const [copied, setCopied] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const langSelectRef = useRef<HTMLDivElement>(null);
+  const widgetRef = useRef<HTMLDivElement>(null);
   const [cursorPosition, setCursorPosition] = useState({ line: 1, col: 1 });
+  useFocusTrap(widgetRef);
 
   // Focus the editor as soon as the widget opens.
   useEffect(() => {
     editorRef.current?.focus();
   }, []);
+
+  // Escape closes the widget when focus is anywhere in it, and closes just the
+  // language menu when that is open.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (showLanguageMenu) {
+        setShowLanguageMenu(false);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClose, showLanguageMenu]);
+
+  // Move focus into the language menu when it opens.
+  useEffect(() => {
+    if (!showLanguageMenu) return;
+    const selected = langSelectRef.current?.querySelector<HTMLButtonElement>(
+      '[role="option"][aria-selected="true"]',
+    );
+    selected?.focus();
+  }, [showLanguageMenu]);
 
   // Close the language menu when clicking anywhere outside it.
   useEffect(() => {
@@ -62,13 +92,10 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
   }, [showLanguageMenu]);
 
   const copyToClipboard = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard unavailable (e.g. no focus) — ignore.
-    }
+    const ok = await copyText(code);
+    if (!ok) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   const insertToCanvas = () => {
@@ -78,13 +105,14 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
     // Place the snippet below existing content instead of stacking at a
     // fixed origin, so inserts never overlap the current drawing.
     const elements = instance.getSceneElements();
-    const hasContent = elements.some((el) => !el.isDeleted);
-    const maxY = elements.reduce((max, el) => Math.max(max, el.y + (el.height ?? 0)), 0);
-    const minX = elements.length
-      ? Math.min(...elements.filter((el) => !el.isDeleted).map((el) => el.x))
-      : 0;
+    const live = elements.filter((el) => !el.isDeleted);
+    const hasContent = live.length > 0;
+    // Deleted elements must not push the inserted snippet far down the canvas.
+    const maxY = live.reduce((max, el) => Math.max(max, el.y + (el.height ?? 0)), 0);
+    const minX = hasContent ? Math.min(...live.map((el) => el.x)) : 0;
     const x = hasContent ? minX : 100;
     const y = hasContent ? maxY + 80 : 100;
+    const dark = instance.getAppState().theme === "dark";
 
     const fontSize = 16;
     const textElement = {
@@ -100,7 +128,7 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
       textAlign: "left",
       verticalAlign: "top",
       baseline: fontSize * 1.125,
-      strokeColor: "#1e1e1e",
+      strokeColor: dark ? "#f4f4f5" : "#1e1e1e",
       backgroundColor: "transparent",
       fillStyle: "solid",
       strokeWidth: 1,
@@ -180,7 +208,14 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
   };
 
   return (
-    <div className="code-block-widget" role="dialog" aria-modal="true" aria-label="Code Block Editor">
+    <div
+      ref={widgetRef}
+      className="code-block-widget"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Code Block Editor"
+      tabIndex={-1}
+    >
       <div className="code-block-header">
         <div className="code-block-title">
           <span className="code-block-icon">💻</span>
@@ -198,16 +233,46 @@ export function CodeBlock({ api, onClose, initialCode = "", initialLanguage = "t
               <span className="code-block-lang-arrow">{showLanguageMenu ? "▲" : "▼"}</span>
             </button>
             {showLanguageMenu && (
-              <ul className="code-block-lang-menu" role="listbox">
+              <ul
+                className="code-block-lang-menu"
+                role="listbox"
+                aria-label="Code language"
+                onKeyDown={(event) => {
+                  const options = Array.from(
+                    langSelectRef.current?.querySelectorAll<HTMLButtonElement>(
+                      '[role="option"]',
+                    ) ?? [],
+                  );
+                  const current = options.indexOf(
+                    document.activeElement as HTMLButtonElement,
+                  );
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    const delta = event.key === "ArrowDown" ? 1 : -1;
+                    const next = (current + delta + options.length) % options.length;
+                    options[next]?.focus();
+                  } else if (event.key === "Home") {
+                    event.preventDefault();
+                    options[0]?.focus();
+                  } else if (event.key === "End") {
+                    event.preventDefault();
+                    options[options.length - 1]?.focus();
+                  } else if (event.key === "Tab") {
+                    setShowLanguageMenu(false);
+                  }
+                }}
+              >
                 {LANGUAGES.map((lang) => (
-                  <li
-                    key={lang.value}
-                    role="option"
-                    aria-selected={language === lang.value}
-                    className={`code-block-lang-item ${language === lang.value ? "active" : ""}`}
-                    onClick={() => handleLanguageChange(lang.value)}
-                  >
-                    {lang.label}
+                  <li key={lang.value} role="presentation">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={language === lang.value}
+                      className={`code-block-lang-item ${language === lang.value ? "active" : ""}`}
+                      onClick={() => handleLanguageChange(lang.value)}
+                    >
+                      {lang.label}
+                    </button>
                   </li>
                 ))}
               </ul>

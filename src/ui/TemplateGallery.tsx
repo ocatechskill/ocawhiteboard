@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { WelcomeScreen } from "@excalidraw/excalidraw";
+import { useEffect, useRef, useState } from "react";
+import { restoreElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { useFocusTrap } from "./useFocusTrap";
 
 type Template = {
   id: string;
@@ -15,6 +16,14 @@ type Props = {
   api: () => ExcalidrawImperativeAPI;
   onClose: () => void;
   onNewBlank: () => void;
+  /**
+   * Called before a template replaces the canvas. The app uses this to open a
+   * fresh tab so existing drawings (dirty or saved) are never overwritten.
+   * Return false to cancel.
+   */
+  onBeforeApply?: () => boolean | Promise<boolean>;
+  /** Called after template elements have been inserted. */
+  onApplied?: () => void;
 };
 
 const TEMPLATES: Template[] = [
@@ -33,9 +42,7 @@ const TEMPLATES: Template[] = [
     category: "education",
     thumbnail: "📚",
     createScene: (api) => {
-      const elements = createLectureTemplate();
-      api.updateScene({ elements });
-      api.scrollToContent(elements, { fitToContent: true, animate: true });
+      insertTemplateElements(api, createLectureTemplate());
     },
   },
   {
@@ -45,9 +52,7 @@ const TEMPLATES: Template[] = [
     category: "education",
     thumbnail: "📝",
     createScene: (api) => {
-      const elements = createLessonPlanTemplate();
-      api.updateScene({ elements });
-      api.scrollToContent(elements, { fitToContent: true, animate: true });
+      insertTemplateElements(api, createLessonPlanTemplate());
     },
   },
   {
@@ -57,9 +62,7 @@ const TEMPLATES: Template[] = [
     category: "presentation",
     thumbnail: "🎬",
     createScene: (api) => {
-      const elements = createPresentationTemplate();
-      api.updateScene({ elements });
-      api.scrollToContent(elements, { fitToContent: true, animate: true });
+      insertTemplateElements(api, createPresentationTemplate());
     },
   },
   {
@@ -69,9 +72,7 @@ const TEMPLATES: Template[] = [
     category: "meeting",
     thumbnail: "📋",
     createScene: (api) => {
-      const elements = createKanbanTemplate();
-      api.updateScene({ elements });
-      api.scrollToContent(elements, { fitToContent: true, animate: true });
+      insertTemplateElements(api, createKanbanTemplate());
     },
   },
   {
@@ -81,9 +82,7 @@ const TEMPLATES: Template[] = [
     category: "meeting",
     thumbnail: "🔄",
     createScene: (api) => {
-      const elements = createRetrospectiveTemplate();
-      api.updateScene({ elements });
-      api.scrollToContent(elements, { fitToContent: true, animate: true });
+      insertTemplateElements(api, createRetrospectiveTemplate());
     },
   },
   {
@@ -93,9 +92,7 @@ const TEMPLATES: Template[] = [
     category: "diagram",
     thumbnail: "🔀",
     createScene: (api) => {
-      const elements = createFlowchartTemplate();
-      api.updateScene({ elements });
-      api.scrollToContent(elements, { fitToContent: true, animate: true });
+      insertTemplateElements(api, createFlowchartTemplate());
     },
   },
   {
@@ -105,9 +102,7 @@ const TEMPLATES: Template[] = [
     category: "diagram",
     thumbnail: "🧠",
     createScene: (api) => {
-      const elements = createMindMapTemplate();
-      api.updateScene({ elements });
-      api.scrollToContent(elements, { fitToContent: true, animate: true });
+      insertTemplateElements(api, createMindMapTemplate());
     },
   },
 ];
@@ -120,6 +115,18 @@ const CATEGORIES = [
   { id: "diagram", name: "Diagram", icon: "📊" },
   { id: "blank", name: "Blank", icon: "📄" },
 ];
+
+/** Normalize template elements to the current scene schema (angle, frameId,
+ *  index, …) before inserting them. Raw literals lack fields Excalidraw's
+ *  bounds math requires, which made fit-to-content produce a NaN zoom. */
+function insertTemplateElements(
+  api: ExcalidrawImperativeAPI,
+  rawElements: readonly Record<string, unknown>[],
+) {
+  const elements = restoreElements(rawElements as any, null);
+  api.updateScene({ elements });
+  api.scrollToContent(elements, { fitToContent: true, animate: true });
+}
 
 function genId(): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
@@ -771,84 +778,146 @@ export function TemplateGallery({
   api,
   onClose,
   onNewBlank,
+  onBeforeApply,
+  onApplied,
 }: Props) {
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [hoveredTemplate, setHoveredTemplate] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(overlayRef);
+
+  // Escape closes the gallery.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClose]);
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const current = CATEGORIES.findIndex((cat) => cat.id === selectedCategory);
+    let next = current;
+    if (event.key === "ArrowLeft") next = (current - 1 + CATEGORIES.length) % CATEGORIES.length;
+    else if (event.key === "ArrowRight") next = (current + 1) % CATEGORIES.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = CATEGORIES.length - 1;
+    setSelectedCategory(CATEGORIES[next].id);
+    window.requestAnimationFrame(() => {
+      overlayRef.current
+        ?.querySelectorAll<HTMLButtonElement>(".template-category-tab")
+        [next]?.focus();
+    });
+  };
 
   const filteredTemplates = selectedCategory === "all"
     ? TEMPLATES
     : TEMPLATES.filter((t) => t.category === selectedCategory);
 
-  const handleTemplateClick = (template: Template) => {
+  const handleTemplateClick = async (template: Template) => {
+    if (applying) return;
     if (template.id === "blank") {
       onNewBlank();
-    } else {
-      template.createScene(api());
+      onClose();
+      return;
     }
-    onClose();
+    setApplying(true);
+    try {
+      const allowed = (await onBeforeApply?.()) ?? true;
+      if (!allowed) return;
+      template.createScene(api());
+      onApplied?.();
+      onClose();
+    } finally {
+      setApplying(false);
+    }
   };
 
   return (
-    <WelcomeScreen>
-      <WelcomeScreen.Center>
-        <WelcomeScreen.Center.Logo>
+    <div
+      ref={overlayRef}
+      className="template-gallery-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Template gallery"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="template-gallery"
+        tabIndex={-1}
+        data-autofocus
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="template-gallery-brand">
           <img className="brand-welcome-logo" src="/icons/appIcon.svg" alt="" />
-        </WelcomeScreen.Center.Logo>
-        <WelcomeScreen.Center.Heading>
           <span className="brand-welcome-name">ocawhiteboard</span>
-        </WelcomeScreen.Center.Heading>
-        <WelcomeScreen.Center.Menu>
-          <div className="template-gallery">
-            {/* Category Tabs */}
-            <div className="template-categories" role="tablist">
-              {CATEGORIES.map((cat) => (
-                <button
-                  key={cat.id}
-                  role="tab"
-                  aria-selected={selectedCategory === cat.id}
-                  className={`template-category-tab ${selectedCategory === cat.id ? "active" : ""}`}
-                  onClick={() => setSelectedCategory(cat.id)}
-                >
-                  <span className="template-category-icon">{cat.icon}</span>
-                  <span className="template-category-name">{cat.name}</span>
-                </button>
-              ))}
-            </div>
+        </div>
 
-            {/* Template Grid */}
-            <div className="template-grid" role="tabpanel">
-              {filteredTemplates.map((template) => (
-                <button
-                  key={template.id}
-                  className={`template-card ${hoveredTemplate === template.id ? "hovered" : ""}`}
-                  onClick={() => handleTemplateClick(template)}
-                  onMouseEnter={() => setHoveredTemplate(template.id)}
-                  onMouseLeave={() => setHoveredTemplate(null)}
-                  disabled={template.id === "blank"}
-                >
-                  <div className="template-thumbnail">
-                    <span className="template-thumbnail-icon">{template.thumbnail}</span>
-                  </div>
-                  <div className="template-info">
-                    <h3 className="template-name">{template.name}</h3>
-                    <p className="template-description">{template.description}</p>
-                  </div>
-                  <div className="template-action">
-                    {template.id === "blank" ? "New" : "Use Template"}
-                  </div>
-                </button>
-              ))}
-            </div>
+        {/* Category Tabs */}
+        <div className="template-categories" role="tablist" aria-label="Template categories" onKeyDown={handleTabKeyDown}>
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              id={`template-tab-${cat.id}`}
+              type="button"
+              role="tab"
+              aria-selected={selectedCategory === cat.id}
+              aria-controls="template-grid"
+              tabIndex={selectedCategory === cat.id ? 0 : -1}
+              className={`template-category-tab ${selectedCategory === cat.id ? "active" : ""}`}
+              onClick={() => setSelectedCategory(cat.id)}
+            >
+              <span className="template-category-icon">{cat.icon}</span>
+              <span className="template-category-name">{cat.name}</span>
+            </button>
+          ))}
+        </div>
 
-            <div className="template-footer">
-              <p>Press <kbd>Esc</kbd> to close • Double-click canvas for blank</p>
-            </div>
-          </div>
-        </WelcomeScreen.Center.Menu>
-      </WelcomeScreen.Center>
-      <WelcomeScreen.Hints.MenuHint />
-      <WelcomeScreen.Hints.ToolbarHint />
-      <WelcomeScreen.Hints.HelpHint />
-    </WelcomeScreen>
+        {/* Template Grid */}
+        <div
+          id="template-grid"
+          className="template-grid"
+          role="tabpanel"
+          aria-labelledby={`template-tab-${selectedCategory}`}
+        >
+          {filteredTemplates.map((template) => (
+            <button
+              key={template.id}
+              type="button"
+              className={`template-card ${hoveredTemplate === template.id ? "hovered" : ""}`}
+              onClick={() => void handleTemplateClick(template)}
+              onMouseEnter={() => setHoveredTemplate(template.id)}
+              onMouseLeave={() => setHoveredTemplate(null)}
+              disabled={applying}
+            >
+              <div className="template-thumbnail">
+                <span className="template-thumbnail-icon">{template.thumbnail}</span>
+              </div>
+              <div className="template-info">
+                <h3 className="template-name">{template.name}</h3>
+                <p className="template-description">{template.description}</p>
+              </div>
+              <div className="template-action">
+                {template.id === "blank" ? "New" : "Use Template"}
+              </div>
+            </button>
+          ))}
+        </div>
+
+        <div className="template-footer">
+          <p>Press <kbd>Esc</kbd> to close • Click outside to dismiss</p>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTrap } from "./useFocusTrap";
 
 export type PaletteItem = {
   id: string;
@@ -57,6 +58,8 @@ export function CommandPalette({ items, placeholder, onSelect, onClose }: Props)
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  useFocusTrap(dialogRef);
 
   const filtered = useMemo(() => filterPaletteItems(items, query), [items, query]);
 
@@ -116,10 +119,12 @@ export function CommandPalette({ items, placeholder, onSelect, onClose }: Props)
   return (
     <div className="palette-backdrop" role="presentation" onMouseDown={onClose}>
       <section
+        ref={dialogRef}
         className="palette"
         role="dialog"
         aria-modal="true"
         aria-label="Commands"
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="palette-input-row">
