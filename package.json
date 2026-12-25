@@ -15,7 +15,7 @@
     "package": "npm run build && neu build",
     "installer": "npm run package && node scripts/apply-nsis-template.mjs && node node_modules/@neutralinojs-contrib/builder/index.js nsis",
     "linux-deb": "npm run package && node node_modules/@neutralinojs-contrib/builder/index.js deb --x64",
-    "linux-appimage": "npm run package && node node_modules/@neutralinojs-contrib/builder/index.js appimage --x64"
+    "linux-appimage": "npm run package && node scripts/build-appimage.mjs --x64"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",

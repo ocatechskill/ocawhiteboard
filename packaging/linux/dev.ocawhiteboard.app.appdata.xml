@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.ocawhiteboard.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>ocawhiteboard</name>
+  <summary>Offline-first whiteboard for teaching, presenting and diagramming</summary>
+  <description>
+    <p>
+      ocawhiteboard is an infinite whiteboard with slide frames, presentation
+      mode, classroom tools (timer, polls, code blocks and templates), Mermaid
+      and text-to-diagram import, and export to PDF, PowerPoint, Word and
+      images. Everything runs offline on your desktop.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/ocatechskill/ocawhiteboard</url>
+  <launchable type="desktop-id">dev.ocawhiteboard.app.desktop</launchable>
+  <provides>
+    <binary>{{BINARY}}</binary>
+  </provides>
+  <releases>
+    <release version="{{VERSION}}" date="{{DATE}}"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
