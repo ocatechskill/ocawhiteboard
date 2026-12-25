@@ -22,6 +22,7 @@ import {
   normalizeDigest,
   parseRelease,
   sha256Hex,
+  updatePromptMessage,
 } from "../src/desktop/update";
 import { filterPaletteItems } from "../src/ui/CommandPalette";
 import { pdfPageSize } from "../src/desktop/pdfPage";
@@ -475,6 +476,22 @@ describe("updates", () => {
     expect(detectPlatform("Mozilla/5.0 (X11; Linux x86_64)")).toBe("linux");
     expect(detectPlatform("Mozilla/5.0 (Linux; Android 14)")).toBe("other");
     expect(detectPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)")).toBe("other");
+  });
+
+  it("explains when an update cannot be installed automatically", () => {
+    const ready = updatePromptMessage("0.2.0", "0.1.0", "windows", true);
+    expect(ready).toContain("Download and install it now");
+
+    const windows = updatePromptMessage("0.2.0", "0.1.0", "windows", false);
+    expect(windows).toContain("published SHA-256 checksum");
+    expect(windows).toContain("Open the release page");
+
+    const linux = updatePromptMessage("0.2.0", "0.1.0", "linux", false);
+    expect(linux).toContain("only available for Windows builds");
+    expect(linux).toContain("Linux package");
+
+    const other = updatePromptMessage("0.2.0", "0.1.0", "other", false);
+    expect(other).toContain("isn't available on this platform");
   });
 
   it("normalizes a valid SHA-256 digest", () => {

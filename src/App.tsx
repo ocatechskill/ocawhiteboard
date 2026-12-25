@@ -55,7 +55,13 @@ import {
   type RecentEntry,
 } from "./desktop/session";
 import { forgetThumbnail } from "./desktop/thumbs";
-import { checkForUpdate, downloadAndStartUpdate, type UpdateCheck } from "./desktop/update";
+import {
+  checkForUpdate,
+  detectPlatform,
+  downloadAndStartUpdate,
+  updatePromptMessage,
+  type UpdateCheck,
+} from "./desktop/update";
 import { releaseSingleInstance, watchHandoff } from "./desktop/singleInstance";
 import { SHORTCUT_ACTIONS, shortcutMatches } from "./desktop/shortcuts";
 import { Dialog, type DialogRequest } from "./ui/Dialog";
@@ -322,7 +328,9 @@ export default function App() {
           ? "The downloaded installer did not match the published checksum, so it was not run. Open the release page to download it yourself?"
           : outcome.reason === "launch"
             ? "The installer downloaded but could not be started. Open the release page to download it yourself?"
-            : "The download did not work. Open the release page instead?";
+            : outcome.reason === "no-download"
+              ? "This update does not include an installer the app can download and verify. Open the release page to download it yourself?"
+              : "The download did not work. Open the release page instead?";
       const answer = await ask({
         title: "Update failed",
         body,
@@ -345,9 +353,12 @@ export default function App() {
         const canInstall = Boolean(result.downloadUrl);
         const answer = await ask({
           title: "Update available",
-          body: `ocawhiteboard ${result.version} is available. You have ${current}.
-
-Download and install it now, or open the release page?`,
+          body: updatePromptMessage(
+            result.version,
+            current,
+            detectPlatform(navigator.userAgent),
+            canInstall,
+          ),
           cancelId: "later",
           actions: [
             ...(canInstall

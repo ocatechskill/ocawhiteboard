@@ -121,6 +121,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
       - name: Download packages
         uses: actions/download-artifact@v8.0.2
         with:
@@ -131,9 +135,15 @@ jobs:
         run: |
           mkdir -p release
           find artifacts -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} release/ \;
+          test -n "$(ls -A release)"
+          (cd release && sha256sum * > SHA256SUMS.txt)
           echo "Release files:"
           ls -la release/
-          test -n "$(ls -A release)"
+          cat release/SHA256SUMS.txt
+
+      - name: Generate release notes
+        shell: bash
+        run: node scripts/release-notes.mjs "${GITHUB_REF_NAME}" release-notes.md
 
       - name: Create GitHub release
         env:
@@ -146,6 +156,6 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" \
               --title "ocawhiteboard ${GITHUB_REF_NAME}" \
-              --notes "Release for ocawhiteboard ${GITHUB_REF_NAME}" \
+              --notes-file release-notes.md \
               release/*
           fi

@@ -4,6 +4,14 @@
  * normalizes the returned literals with restoreElements before insertion.
  */
 
+/** Extra vertical room between frames so Excalidraw's frame-name labels
+ *  (drawn above each frame's top edge) don't collide with neighbouring content. */
+const FRAME_LABEL_GAP = 64;
+
+/** Screen-space insets used when fitting a freshly applied template, keeping
+ *  the top frame's name label clear of the viewport edge at fit zoom. */
+export const TEMPLATE_CANVAS_OFFSETS = { top: 48, right: 32, bottom: 32, left: 32 };
+
 function genId(): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
@@ -189,7 +197,8 @@ export function createLectureTemplate() {
 
   // Subtitle
   elements.push(createTextElement(100, y, "Course Name • Date • Instructor", 18, 1, 800, "#52525b"));
-  y += 50;
+  // Leave room for the first frame's label above the frame.
+  y += 80;
 
   // Learning Objectives Frame
   const objFrame = createFrameElement(50, y, 900, 200, "Learning Objectives", "rgba(37, 99, 235, 0.05)");
@@ -198,7 +207,7 @@ export function createLectureTemplate() {
   elements.push(createTextElement(70, y + 50, "• Objective 1: Understand key concepts", 16, 1, 860));
   elements.push(createTextElement(70, y + 80, "• Objective 2: Apply techniques to problems", 16, 1, 860));
   elements.push(createTextElement(70, y + 110, "• Objective 3: Analyze real-world examples", 16, 1, 860));
-  y += 220;
+  y += 200 + FRAME_LABEL_GAP;
 
   // Agenda Frame
   const agendaFrame = createFrameElement(50, y, 900, 180, "Agenda", "rgba(34, 197, 94, 0.05)");
@@ -208,7 +217,7 @@ export function createLectureTemplate() {
   elements.push(createTextElement(70, y + 80, "3. Examples & Practice (20 min)", 16, 1, 860));
   elements.push(createTextElement(70, y + 110, "4. Q&A / Discussion (10 min)", 16, 1, 860));
   elements.push(createTextElement(70, y + 140, "5. Summary & Next Steps (5 min)", 16, 1, 860));
-  y += 200;
+  y += 180 + FRAME_LABEL_GAP;
 
   // Content Sections
   for (let i = 1; i <= 3; i++) {
@@ -219,7 +228,7 @@ export function createLectureTemplate() {
     elements.push(createTextElement(70, y + 100, "• Supporting point 1", 16, 1, 860));
     elements.push(createTextElement(70, y + 130, "• Supporting point 2", 16, 1, 860));
     elements.push(createTextElement(70, y + 160, "Example / Diagram space →", 16, 1, 860, "#2563eb"));
-    y += 270;
+    y += 250 + FRAME_LABEL_GAP;
   }
 
   // Summary Frame
@@ -229,7 +238,7 @@ export function createLectureTemplate() {
   elements.push(createTextElement(70, y + 55, "• Takeaway 1", 16, 1, 860));
   elements.push(createTextElement(70, y + 85, "• Takeaway 2", 16, 1, 860));
   elements.push(createTextElement(70, y + 115, "• Takeaway 3", 16, 1, 860));
-  y += 200;
+  y += 180 + FRAME_LABEL_GAP;
 
   // Next Steps
   elements.push(createTextElement(100, y, "Next Steps / Homework", 24, 1, 800, "#1a1a1a"));
@@ -248,7 +257,8 @@ export function createLessonPlanTemplate() {
   y += 60;
 
   elements.push(createTextElement(100, y, "Grade/Subject: ________   Duration: ________   Date: ________", 16, 1, 800, "#52525b"));
-  y += 50;
+  // Leave room for the first frame's label above the frame.
+  y += 80;
 
   // Learning Objectives
   const objFrame = createFrameElement(50, y, 400, 300, "Learning Objectives", "rgba(37, 99, 235, 0.05)");
@@ -265,7 +275,7 @@ export function createLessonPlanTemplate() {
   elements.push(createTextElement(500, y + 50, "• Standard 1", 16, 1, 360));
   elements.push(createTextElement(500, y + 80, "• Standard 2", 16, 1, 360));
 
-  y += 320;
+  y += 300 + FRAME_LABEL_GAP;
 
   // Materials
   const matFrame = createFrameElement(50, y, 900, 150, "Materials & Resources", "rgba(168, 85, 247, 0.05)");
@@ -275,7 +285,7 @@ export function createLessonPlanTemplate() {
   elements.push(createTextElement(70, y + 80, "• Technology / Digital tools", 16, 1, 860));
   elements.push(createTextElement(70, y + 110, "• Manipulatives / Lab equipment", 16, 1, 860));
 
-  y += 170;
+  y += 150 + FRAME_LABEL_GAP;
 
   // Lesson Sequence
   const seqFrame = createFrameElement(50, y, 900, 400, "Lesson Sequence", "rgba(251, 146, 60, 0.05)");
@@ -301,7 +311,7 @@ export function createLessonPlanTemplate() {
     elements.push(createTextElement(720, ry, row[3], 14, 1, 200));
   });
 
-  y += 420;
+  y += 400 + FRAME_LABEL_GAP;
 
   // Assessment
   const assessFrame = createFrameElement(50, y, 900, 180, "Assessment", "rgba(239, 68, 68, 0.05)");
@@ -311,7 +321,7 @@ export function createLessonPlanTemplate() {
   elements.push(createTextElement(70, y + 80, "• Exit ticket question", 16, 1, 860));
   elements.push(createTextElement(70, y + 110, "Summative: ________", 16, 1, 860));
 
-  y += 200;
+  y += 180 + FRAME_LABEL_GAP;
 
   // Differentiation
   const diffFrame = createFrameElement(50, y, 900, 150, "Differentiation", "rgba(168, 85, 247, 0.05)");
@@ -333,7 +343,7 @@ export function createPresentationTemplate() {
   elements.push(createTextElement(150, y + 150, "Presentation Title", 48, 1, 700));
   elements.push(createTextElement(150, y + 220, "Subtitle / Tagline", 24, 1, 700, "#52525b"));
   elements.push(createTextElement(150, y + 300, "Presenter Name • Date • Event", 18, 1, 700, "#71717a"));
-  y += 550;
+  y += 500 + FRAME_LABEL_GAP;
 
   // Agenda Slide
   const agendaFrame = createFrameElement(100, y, 800, 400, "Slide 2: Agenda", "rgba(34, 197, 94, 0.05)");
@@ -343,7 +353,7 @@ export function createPresentationTemplate() {
   agendaItems.forEach((item, i) => {
     elements.push(createTextElement(200, y + 120 + i * 45, `${i + 1}. ${item}`, 20, 1, 600));
   });
-  y += 450;
+  y += 400 + FRAME_LABEL_GAP;
 
   // Content Slides (3 slides)
   for (let i = 1; i <= 3; i++) {
@@ -355,7 +365,7 @@ export function createPresentationTemplate() {
     elements.push(createTextElement(150, y + 200, "• Key point 3", 20, 1, 700));
     elements.push(createTextElement(150, y + 260, "Visual / Diagram space →", 18, 1, 700, "#2563eb"));
     elements.push(createTextElement(150, y + 380, "Speaker Notes: Add your talking points here", 14, 1, 700, "#a3a3a3"));
-    y += 500;
+    y += 450 + FRAME_LABEL_GAP;
   }
 
   // Conclusion Slide
@@ -366,7 +376,7 @@ export function createPresentationTemplate() {
   elements.push(createTextElement(150, y + 190, "• Takeaway 2", 20, 1, 700));
   elements.push(createTextElement(150, y + 230, "• Takeaway 3", 20, 1, 700));
   elements.push(createTextElement(150, y + 300, "Thank you! Questions?", 24, 1, 700, "#2563eb"));
-  y += 450;
+  y += 400 + FRAME_LABEL_GAP;
 
   // Contact Slide
   const contactFrame = createFrameElement(100, y, 800, 200, "Slide 7: Contact / Next Steps", "rgba(168, 85, 247, 0.05)");
@@ -389,7 +399,7 @@ export function createKanbanTemplate() {
 
   let y = 50;
   elements.push(createTextElement(100, y, "Kanban Board", 36, 1, 800));
-  y += 60;
+  y += 64;
 
   columns.forEach((col, colIndex) => {
     // Column header
@@ -427,7 +437,7 @@ export function createRetrospectiveTemplate() {
   let y = 50;
   elements.push(createTextElement(100, y, "Sprint Retrospective", 36, 1, 800));
   elements.push(createTextElement(100, y + 40, "Team: ________   Sprint: ________   Date: ________", 16, 1, 800, "#52525b"));
-  y += 100;
+  y += 128;
 
   columns.forEach((col) => {
     const colFrame = createFrameElement(col.x, y, 300, 500, "", col.bg);

@@ -3,6 +3,7 @@ import { restoreElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useFocusTrap } from "./useFocusTrap";
 import {
+  TEMPLATE_CANVAS_OFFSETS,
   createFlowchartTemplate,
   createKanbanTemplate,
   createLectureTemplate,
@@ -134,7 +135,11 @@ function insertTemplateElements(
 ) {
   const elements = restoreElements(rawElements as any, null);
   api.updateScene({ elements });
-  api.scrollToContent(elements, { fitToContent: true, animate: true });
+  api.scrollToContent(elements, {
+    fitToContent: true,
+    animate: true,
+    canvasOffsets: TEMPLATE_CANVAS_OFFSETS,
+  });
 }
 
 export function TemplateGallery({

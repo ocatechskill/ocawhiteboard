@@ -68,6 +68,34 @@ export function detectPlatform(userAgent: string): ReleasePlatform {
   return "other";
 }
 
+/** Explain the available update paths for the current platform. */
+export function updatePromptMessage(
+  version: string,
+  current: string,
+  platform: ReleasePlatform,
+  canInstall: boolean,
+): string {
+  const lead = `ocawhiteboard ${version} is available. You have ${current}.`;
+  if (canInstall) {
+    return `${lead}
+
+Download and install it now, or open the release page?`;
+  }
+  if (platform === "windows") {
+    return `${lead}
+
+This release doesn't include a Windows installer with a published SHA-256 checksum, so it can't be installed automatically. Open the release page to download it yourself?`;
+  }
+  if (platform === "linux") {
+    return `${lead}
+
+Automatic install is only available for Windows builds. Open the release page to download the Linux package?`;
+  }
+  return `${lead}
+
+Automatic install isn't available on this platform. Open the release page to download the right package?`;
+}
+
 /** Whether an asset name is an auto-installable installer for this platform. */
 function isInstallerAsset(name: string, platform: ReleasePlatform): boolean {
   // The auto-updater only runs verified Windows installers. Linux builds get

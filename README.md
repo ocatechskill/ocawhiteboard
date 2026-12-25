@@ -4,7 +4,7 @@ Offline-first desktop whiteboard built with [Neutralinojs](https://neutralino.js
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 22+ (CI and release builds use Node.js 24)
 - Windows: WebView2 runtime (preinstalled on Windows 11); `curl` is included with Windows 10 1803+
 - Linux: WebKitGTK and `curl`; macOS: WKWebView and `curl` (both usually preinstalled)
 
@@ -27,9 +27,13 @@ npm test         # run the unit tests for core desktop logic
 ## Package
 
 ```bash
-npm run package    # emits dist/ocawhiteboard/ with one binary per platform
-npm run installer  # package, then build dist/installer/ocawhiteboard-setup.exe
+npm run package        # emits dist/ocawhiteboard/ with one binary per platform
+npm run installer      # package, then build dist/installer/ocawhiteboard-setup.exe
+npm run linux-deb      # package, then build the Debian package (on Linux)
+npm run linux-appimage # package, then build the AppImage with AppStream metadata (on Linux)
 ```
+
+The Windows installer is per-user: it installs under `%LOCALAPPDATA%\Programs\ocawhiteboard`, registers `.owb`/`.owblib` under `HKCU` without an elevation prompt, and the uninstaller removes only associations the app still owns.
 
 The installer uses NSIS. Install NSIS 3 from <https://nsis.sourceforge.io/Download> and put `makensis` on your `PATH`, or add its folder for the run:
 
@@ -54,7 +58,8 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 | `src/desktop/timer.ts` | Pure countdown state, presets, formatting and persistence helpers |
 | `src/desktop/poll.ts` | Pure voting/editing state, persistence and board summary formatting |
 | `src/desktop/widgetPosition.ts` | Clamp and persistence helpers for draggable floating widgets |
-| `src/desktop/update.ts` | Check GitHub, download and verify the installer, launch it |
+| `src/desktop/update.ts` | Check GitHub, explain platform options, download/verify the installer and launch it |
+| `src/desktop/templates.ts` | Pure template element builders shared by the template gallery and tests |
 | `src/desktop/settings.ts` | Theme and autosave settings stored in local storage |
 | `src/desktop/singleInstance.ts` | Single-instance lock and file handoff between windows |
 | `src/desktop/close.ts` | Window-close event and app exit |
@@ -69,6 +74,9 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 | `scripts/sync-excalidraw-assets.mjs` | Vendors the editor fonts/locales into `public/assets` |
 | `scripts/clean-resources.mjs` | Clears old build output before a build (keeps `resources/js`) |
 | `scripts/make-icons.mjs` | Draws the app icon PNGs and `.ico` from `public/icons/appIcon.svg` |
+| `scripts/build-appimage.mjs` | AppImage build wrapper that adds AppStream metadata and the desktop entry to the AppDir |
+| `scripts/release-notes.mjs` | Generates release notes from commits since the previous tag and the staged release assets |
+| `packaging/linux/dev.ocawhiteboard.app.appdata.xml` | AppStream metadata template for the Linux AppImage |
 | `neutralino.config.json` | Native allow-list, window mode, resource paths |
 | `tests/` | Unit tests (Vitest) for file parsing, menus, recovery and updates |
 
@@ -84,7 +92,7 @@ The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run ic
 - **Drag and drop:** drop a `.owb` drawing on the window to open it in a tab. The dropped copy has no file path, so the first save asks for a location.
 - **Library:** `File > Import > Import Library...` and `File > Export > Export Library...` handle `.owblib` files. Import adds the file's items to the library panel; Export writes the current library to a file.
 - **Window:** the native title bar is off (`borderless`). The app draws its own bar with the name, file name, and Minimize/Maximize/Close buttons. Drag the bar to move the window; double-click it to maximize. Drag any edge or corner to resize it. The app remembers the last size and position.
-- **Updates:** at start-up the app asks GitHub for the latest release. If a newer version exists, it can download the Windows installer, verify its SHA-256 checksum, and launch it; opening the release page is also offered. `Help > Check for Updates` runs the same check by hand. Results are cached for an hour and revalidated with ETags, so repeated checks stay under GitHub's rate limit. The app stays quiet if the check fails.
+- **Updates:** at start-up the app asks GitHub for the latest release. If a newer version exists on Windows and the release publishes a valid SHA-256 digest for its installer, the app offers to download it, verify the checksum, and launch it. On other platforms, or when no verified installer is published, the dialog explains why and offers the release page instead. `Help > Check for Updates` runs the same check by hand. Results are cached for an hour and revalidated with ETags, so repeated checks stay under GitHub's rate limit. The app stays quiet if the check fails.
 - **Menu:** the in-app menu bar has File (new/open/save, import/export, settings, exit), Tabs, View (command palette, theme, presentation mode, frame thumbnails), Tools (Timer, Voting / Polling, Code Block, Template Gallery, diagram tools, Shortcut Editor) and Help (keyboard shortcuts, timer and voting help, updates, feedback, About). Shortcuts are handled in JavaScript because Neutralino does not register Windows/Linux accelerators.
 - **Draggable widgets:** Timer and Voting open in the bottom-right corner. Drag their header to move them anywhere on screen, or focus the header with `Tab` and nudge it with the arrow keys (`Shift` for larger steps). The position is remembered, clamped to the window, and keeps the header reachable on resize. Opening one closes the other.
 
@@ -120,6 +128,14 @@ Drawings are plain JSON with images embedded, saved as `.owb` files. The scene h
 - Fonts, locales, and editor assets are copied from the installed package at build time.
 - Collaboration, share links, and AI features (which need a server) are not wired up. The only network request the app makes is the update check against the GitHub releases API; everything else runs from the local bundle.
 
+## Security and release packaging
+
+- Mermaid diagrams render with `securityLevel: "strict"` and preview SVG is sanitized with DOMPurify before it is shown.
+- `index.html` sets a Content-Security-Policy; `neutralino.config.json`'s `nativeAllowList` lists only the native APIs the app calls, guarded by `tests/native-allowlist.test.ts`.
+- The AI API key is stored only in the app data settings file, not mirrored to `localStorage`.
+- Auto-update fails closed without a published SHA-256 digest, downloads to a unique temp file, verifies before launch, and only auto-installs Windows installers.
+- Releases attach `SHA256SUMS.txt` for all packages; tag builds generate release notes from commits since the previous tag.
+
 ## From GitHub
 
 ```bash
@@ -132,7 +148,7 @@ npm run desktop
 
 The `bin/`, `resources/` and `public/assets/` folders are build output and are not committed. `npx neu update` fetches the runtime and `neutralino.js` again.
 
-The CI workflow (`.github/workflows/build.yml`) runs on every push and pull request to `main`. It builds the Windows installer and the Linux packages. When you push a tag like `v0.1.5`, it also creates a GitHub release with those files. The installer and uninstall entry show the version from `neutralino.config.json`.
+The CI workflow (`.github/workflows/build.yml`) runs on every push and pull request to `main`, using Node.js 24. It builds the Windows installer and the Linux packages (with AppStream-validated AppImage metadata). When you push a tag like `v0.1.5`, it also creates a GitHub release with generated release notes, those files, and `SHA256SUMS.txt`. The installer and uninstall entry show the version from `neutralino.config.json`.
 
 ## License
 
@@ -140,7 +156,7 @@ MIT. See `LICENSE`, which also holds the notice for the bundled editor and other
 
 ## Limits
 
-- In-app updates download the Windows installer, verify its SHA-256 checksum, and launch it. Linux users are sent to the release page.
+- In-app auto-install is Windows-only and requires a published SHA-256 checksum for the installer. Linux (and other non-Windows) users are sent to the release page.
 - The app is built and tested on Windows. Linux packages come from CI but are not checked by hand.
 - There is no macOS package yet.
 - The command palette, settings, tabs, recent drawings and library import/export are covered by the in-app menu and the toolbar.

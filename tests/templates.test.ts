@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  TEMPLATE_CANVAS_OFFSETS,
   createFlowchartTemplate,
   createKanbanTemplate,
   createLectureTemplate,
@@ -18,6 +19,8 @@ type TemplateElement = {
   width: number;
   height: number;
   angle?: number;
+  name?: string | null;
+  isDeleted?: boolean;
 };
 
 const BUILDERS: Record<string, () => TemplateElement[]> = {
@@ -60,7 +63,47 @@ describe("template element builders", () => {
       expect(maxX - minX).toBeGreaterThan(0);
       expect(maxY - minY).toBeGreaterThan(0);
     });
+
+    it(`${name} leaves room above named frames for Excalidraw's frame labels`, () => {
+      const elements = build();
+      const namedFrames = elements.filter(
+        (el) => el.type === "frame" && typeof el.name === "string" && el.name.trim() !== "",
+      );
+      if (name === "lecture" || name === "lessonPlan" || name === "presentation") {
+        expect(namedFrames.length).toBeGreaterThan(0);
+      }
+      // Excalidraw draws the frame name just above the frame's top edge.
+      // Nothing else should sit in that strip, so labels stay readable at fit
+      // zoom instead of covering titles, notes or the previous frame.
+      const LABEL_HEIGHT = 32;
+      for (const frame of namedFrames) {
+        const label = {
+          x: frame.x,
+          y: frame.y - LABEL_HEIGHT,
+          width: frame.width,
+          height: LABEL_HEIGHT,
+        };
+        for (const other of elements) {
+          if (other.id === frame.id || other.isDeleted) continue;
+          const overlaps =
+            label.x < other.x + other.width &&
+            label.x + label.width > other.x &&
+            label.y < other.y + other.height &&
+            label.y + label.height > other.y;
+          expect(overlaps, `${name}: label of "${frame.name}" overlaps ${other.type} ${other.id}`).toBe(false);
+        }
+      }
+    });
   }
+});
+
+describe("template fit-to-view offsets", () => {
+  it("reserves viewport space around all sides, most at the top for frame labels", () => {
+    expect(TEMPLATE_CANVAS_OFFSETS.top).toBeGreaterThanOrEqual(40);
+    expect(TEMPLATE_CANVAS_OFFSETS.right).toBeGreaterThanOrEqual(24);
+    expect(TEMPLATE_CANVAS_OFFSETS.bottom).toBeGreaterThanOrEqual(24);
+    expect(TEMPLATE_CANVAS_OFFSETS.left).toBeGreaterThanOrEqual(24);
+  });
 });
 
 describe("hexToRgb", () => {
